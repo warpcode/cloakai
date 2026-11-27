@@ -50,6 +50,15 @@ ROLE_ALIASES: list[dict] = [
         },
     },
     {
+        "model_name": "code-fast",
+        "backend": "spark-x2.6-1.7b",
+        "params": {
+            "temperature": 0.2,
+            "top_p": 0.9,
+            "extra_body": {"chat_template_kwargs": {"enable_thinking": False}},
+        },
+    },
+    {
         "model_name": "reason",
         "backend": "ornith-1.5-9b",
         "thinking": True,

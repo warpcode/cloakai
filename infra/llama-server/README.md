@@ -29,9 +29,10 @@ base model name (`reason`, `reason-fast`, `utility`, etc.) and supply standard O
 
 | Role Alias (LiteLLM) | Backend Section (`models.ini`) | Underlying GGUF |
 | :--- | :--- | :--- |
-| `chat` | `[gemma-4-e4b]` | `unsloth/gemma-4-E4B-it-GGUF:IQ4_XS` |
+| `chat` | `[gemma-4-e4b]` | `unsloth/gemma-4-E4B-it-qat-GGUF:UD-Q4_K_XL` + Gemma MTP drafter |
 | `fim` | `[qwen2.5-coder-3b]` | `Qwen/Qwen2.5-Coder-3B-Instruct-GGUF:Q4_K_M` |
 | `code` | `[spark-x2.6-4b]` | `bartowski/Spark-X2.6-4B-GGUF:Q5_K_M` |
+| `code-fast` (opt-in) | `[spark-x2.6-1.7b]` | `XHToken/Spark-X2.6-1.7B-GGUF:Q4_K_M` |
 | `reason` | `[ornith-1.5-9b]` | `protoLabsAI/Ornith-1.5-9B-MTP-GGUF:IQ4_XS` |
 | `reason-fast`, `utility` | `[lfm3-1.7b]` | `LiquidAI/LFM3-1.7B-GGUF:QAD-Q4_0` |
 | `reason-low`, `reason-low-mtp` | `[qwen3.5-4b]` | `unsloth/Qwen3.5-4B-MTP-GGUF:UD-Q4_K_XL` |
@@ -60,6 +61,8 @@ RENDER_GID=$(stat -c %g /dev/dri/renderD128) docker compose up --build
 Clients hit `http://localhost:8080/v1` with `Authorization: Bearer $LITELLM_MASTER_KEY`
 (default `sk-cloak-local`), using canonical model names like `reason`, `reason-fast`,
 or `utility`, optionally passing `"reasoning_effort": "none" | "low" | "medium" | "high"`.
+Use `code-fast` only when prioritizing throughput; it remains separate from the
+default `code` role because repo-level coding quality has not been validated.
 
 ## Probing Reasoning Effort
 
@@ -81,6 +84,14 @@ curl -fsS http://localhost:8080/v1/chat/completions \
 
 Compare `reasoning` length across `utility-fast` (0), `-low` (<= 256 tokens),
 and `-max`.
+
+## Local Vulkan Model Tuning
+
+The hardware-specific benchmarks, measured configuration changes, and unverified
+alternatives are documented in [Model performance benchmarks](../../docs/model-performance-benchmarks.md).
+The Gemma QAT weights and matching MTP drafter, and the Qwen3.5 and Ornith MTP
+draft limits, are configured in `models.ini`; speculative settings are
+model- and backend-specific.
 
 ## Notes & Rails
 
