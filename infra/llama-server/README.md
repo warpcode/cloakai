@@ -13,15 +13,18 @@ base model name (`reason`, `reason-fast`, `utility`, etc.) and supply standard O
 
 | Effort Level | Behavior | Supported Models |
 | :--- | :--- | :--- |
-| `"none"` | Thinking is disabled completely; generates content immediately | `utility` (default), `reason`, `reason-fast`, `reason-low`, `reason-low-mtp` |
-| `"low"` | Thinking enabled | `reason`, `reason-fast`, `reason-low`, `reason-low-mtp`, `utility` |
-| `"medium"` | Thinking enabled (default for reasoning seats) | `reason` (default), `reason-fast` (default), `reason-low` (default), `reason-low-mtp` (default), `utility` |
-| `"high"` | Thinking enabled | `reason`, `reason-fast`, `reason-low`, `reason-low-mtp`, `utility` |
+| `"none"` | Thinking is disabled completely; generates content immediately | `utility` (default), `reason`, `reason-fast`, `reason-low` |
+| `"low"` | Thinking enabled | `reason`, `reason-fast`, `reason-low`, `utility` |
+| `"medium"` | Thinking enabled (default for reasoning seats) | `reason` (default), `reason-fast` (default), `reason-low` (default), `utility` |
+| `"high"` | Thinking enabled | `reason`, `reason-fast`, `reason-low`, `utility` |
+
+The `code` alias uses Spark-X2.6-4B, whose chat template accepts only `"low"` and
+`"high"` reasoning effort. LiteLLM configures `"low"` by default for this alias.
 
 ### Separation of Responsibilities
 
 - **LiteLLM layer** (`make_litellm_config.py`):
-  Defines all role-based model aliases (`chat`, `code`, `fim`, `reason`, `reason-fast`, `utility`, `reason-low`, `vision`, `ocr`, `decision`, `embed`, `rerank`, `asr`), routing multiple roles that share an underlying GGUF model (e.g. `utility` and `reason-fast` -> `openai/lfm3-1.7b`, `reason-low` and `reason-low-mtp` -> `openai/qwen3.5-4b`) to the **same resident `llama-server` section** so switching between them never triggers a model swap. Also injects per-role sampling parameters (`temperature`, `top_p`, `top_k`, `repeat_penalty`, `min_p`, `presence_penalty`, `chat_template_kwargs`) and advertises `supports_reasoning: true`, `reasoning_effort_levels`, and `supported_openai_params: ["reasoning_effort"]` via `model_info`.
+  Defines all role-based model aliases (`chat`, `code`, `fim`, `reason`, `reason-fast`, `utility`, `reason-low`, `vision`, `ocr`, `decision`, `embed`, `rerank`, `asr`), routing multiple roles that share an underlying GGUF model (e.g. `utility` and `reason-fast` -> `openai/lfm3-1.7b`) to the **same resident `llama-server` section** so switching between them never triggers a model swap. Also injects per-role sampling parameters (`temperature`, `top_p`, `top_k`, `repeat_penalty`, `min_p`, `presence_penalty`, `chat_template_kwargs`) and advertises `supports_reasoning: true`, `reasoning_effort_levels`, and `supported_openai_params: ["reasoning_effort"]` via `model_info`.
 - **llama-server layer** (`models.ini`):
   Contains a **single entry per unique underlying model** named by model slug (`[lfm3-1.7b]`, `[qwen3.5-4b]`, `[ornith-1.5-9b]`, etc.) with ONLY the core engine/hardware load physics (flash attention, KV cache quantisation, context size, batch/ubatch size, parallelism, and speculative decoding).
 
@@ -35,7 +38,7 @@ base model name (`reason`, `reason-fast`, `utility`, etc.) and supply standard O
 | `code-fast` (opt-in) | `[spark-x2.6-1.7b]` | `XHToken/Spark-X2.6-1.7B-GGUF:Q4_K_M` |
 | `reason` | `[ornith-1.5-9b]` | `protoLabsAI/Ornith-1.5-9B-MTP-GGUF:IQ4_XS` |
 | `reason-fast`, `utility` | `[lfm3-1.7b]` | `LiquidAI/LFM3-1.7B-GGUF:QAD-Q4_0` |
-| `reason-low`, `reason-low-mtp` | `[qwen3.5-4b]` | `unsloth/Qwen3.5-4B-MTP-GGUF:UD-Q4_K_XL` |
+| `reason-low` | `[qwen3.5-4b]` | `unsloth/Qwen3.5-4B-MTP-GGUF:UD-Q4_K_XL` |
 | `vision` | `[lfm3-vl-2b]` | `LiquidAI/LFM3-VL-2B-GGUF:QAD-Q4_0` |
 | `ocr` | `[paddleocr-vl-1.6]` | `PaddlePaddle/PaddleOCR-VL-1.6-GGUF:Q8_0` |
 | `decision` | `[kev-0.8b]` | `ggml-org/Kev-0.8B-GGUF:Q8_0` |

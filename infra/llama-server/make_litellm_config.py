@@ -6,9 +6,8 @@ only engine/hardware load physics (context size, parallelism, KV quantisation,
 flash attention, speculative decoding). LiteLLM defines the role-based aliases
 (`utility`, `reason-fast`, `reason-low`, `chat`, `code`, etc.), routing multiple
 roles that share a backbone (e.g. `utility` and `reason-fast` -> `lfm3-1.7b`,
-`reason-low` and `reason-low-mtp` -> `qwen3.5-4b`) to the SAME resident
-`llama-server` process without triggering a model swap, while injecting
-per-role sampling parameters and reasoning configuration.
+to the SAME resident `llama-server` process without triggering a model swap,
+while injecting per-role sampling parameters and reasoning configuration.
 """
 
 import argparse
@@ -44,9 +43,13 @@ ROLE_ALIASES: list[dict] = [
     {
         "model_name": "code",
         "backend": "spark-x2.6-4b",
+        "thinking": True,
+        "default_reasoning_effort": "low",
+        "reasoning_effort_levels": ["low", "high"],
         "params": {
             "temperature": 0.2,
             "top_p": 0.9,
+            "reasoning_effort": "low",
         },
     },
     {
@@ -101,18 +104,6 @@ ROLE_ALIASES: list[dict] = [
     },
     {
         "model_name": "reason-low",
-        "backend": "qwen3.5-4b",
-        "thinking": True,
-        "default_reasoning_effort": "medium",
-        "params": {
-            "temperature": 0.6,
-            "top_p": 0.95,
-            "presence_penalty": 0.0,
-            "extra_body": {"top_k": 20, "min_p": 0.0},
-        },
-    },
-    {
-        "model_name": "reason-low-mtp",
         "backend": "qwen3.5-4b",
         "thinking": True,
         "default_reasoning_effort": "medium",
@@ -226,7 +217,9 @@ def build_config(ini: configparser.ConfigParser, api_base: str) -> dict:
             model_info.update(
                 {
                     "supports_reasoning": True,
-                    "reasoning_effort_levels": ["none", "low", "medium", "high"],
+                    "reasoning_effort_levels": spec.get(
+                        "reasoning_effort_levels", ["none", "low", "medium", "high"]
+                    ),
                     "default_reasoning_effort": spec.get("default_reasoning_effort", "medium"),
                     "supported_openai_params": ["reasoning_effort"],
                 }
