@@ -41,7 +41,7 @@ The `code` alias uses Spark-X2.6-4B, whose chat template accepts only `"low"` an
 | `reason-low` | `[qwen3.5-4b]` | `unsloth/Qwen3.5-4B-MTP-GGUF:UD-Q4_K_XL` |
 | `vision` | `[lfm3-vl-2b]` | `LiquidAI/LFM3-VL-2B-GGUF:QAD-Q4_0` |
 | `ocr` | `[paddleocr-vl-1.6]` | `PaddlePaddle/PaddleOCR-VL-1.6-GGUF:Q8_0` |
-| `decision` | `[kev-0.8b]` | `ggml-org/Kev-0.8B-GGUF:Q8_0` |
+| `decision` | `[d1-2b]` | `LiquidAI/d1-2B-GGUF:Q8_0` |
 | `embed` | `[embeddinggemma-2]` | `ggml-org/embeddinggemma-2-GGUF:Q8_0` |
 | `rerank` | `[qwen3-reranker-0.6b]` | `mradermacher/Qwen3-Reranker-0.6B-GGUF:Q8_0` |
 | `asr` | `[qwen3-asr-0.6b]` | `ggml-org/Qwen3-ASR-0.6B-GGUF:Q8_0` |

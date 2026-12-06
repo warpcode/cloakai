@@ -135,10 +135,9 @@ ROLE_ALIASES: list[dict] = [
     },
     {
         "model_name": "decision",
-        "backend": "kev-0.8b",
-        "params": {
-            "temperature": 0.0,
-        },
+        "backend": "kev-4b",
+        "provider": "hosted_vllm",
+        "params": {},
     },
     {
         "model_name": "embed",
@@ -202,8 +201,9 @@ def build_config(ini: configparser.ConfigParser, api_base: str) -> dict:
         sec = ini[backend]
         slot_ctx = _slot_ctx(sec, default_parallel)
 
+        provider = spec.get("provider", "openai")
         params = {
-            "model": f"openai/{backend}",
+            "model": f"{provider}/{backend}",
             **base_params,
             **copy.deepcopy(spec.get("params", {})),
         }

@@ -85,7 +85,7 @@ if [[ ! -d /dev/dri ]]; then
 fi
 
 # Trap signals and exit to ensure settings are always restored once
-trap restore_settings EXIT
+#trap restore_settings EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
