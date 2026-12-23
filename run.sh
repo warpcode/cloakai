@@ -101,11 +101,14 @@ for cpu_boost in /sys/devices/system/cpu/cpu*/cpufreq/boost; do
     fi
 done
 
-# 2. Safely apply amd-pstate-epp profile (prefer balance_power over power to avoid starving tokenisation/n-gram CPU tasks)
+# 2. Safely apply amd-pstate-epp profile (with boost=0 capping cores at 3.30 GHz,
+# balance_performance avoids dipping to ~2.67 GHz during prefill without 4.2 GHz boost spikes)
 for epp in /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do
     if [[ -f "$epp" ]]; then
         avail_epp=$(cat "${epp%/*}/energy_performance_available_preferences" 2>/dev/null || echo "")
-        if [[ "$avail_epp" == *"balance_power"* ]]; then
+        if [[ "$avail_epp" == *"balance_performance"* ]]; then
+            echo "balance_performance" | sudo tee "$epp" >/dev/null 2>&1 || true
+        elif [[ "$avail_epp" == *"balance_power"* ]]; then
             echo "balance_power" | sudo tee "$epp" >/dev/null 2>&1 || true
         else
             echo "power" | sudo tee "$epp" >/dev/null 2>&1 || true
@@ -124,13 +127,17 @@ elif [[ -f "$asus_policy" ]]; then
 fi
 
 # 4. Safely cap AMD Radeon iGPU SoftMaxGfxClk to 1500 MHz via OverDrive (pp_od_clk_voltage)
-# Avoids the 700 MHz state-1 bottleneck (~2.14x faster prefill) while cutting top-end 1800 MHz voltage/power spikes
+# Avoids the 700 MHz state-1 bottleneck while cutting top-end 1800 MHz voltage/power spikes.
+# amdgpu requires manual DPM mode while writing/committing pp_od_clk_voltage; returning to
+# auto afterwards lets dynamic scaling run up to the 1500 MHz ceiling instead of pinning the
+# Renoir iGPU at state 1 (400 MHz). Note: Renoir firmware/kernel may ignore OD writes.
 for dev in /sys/class/drm/card*/device; do
     if [[ -f "$dev/power_dpm_force_performance_level" ]] && [[ -f "$dev/pp_od_clk_voltage" ]]; then
         echo "manual" | sudo tee "$dev/power_dpm_force_performance_level" >/dev/null 2>&1 || true
         echo "s 0 200" | sudo tee "$dev/pp_od_clk_voltage" >/dev/null 2>&1 || true
         echo "s 1 1500" | sudo tee "$dev/pp_od_clk_voltage" >/dev/null 2>&1 || true
         echo "c" | sudo tee "$dev/pp_od_clk_voltage" >/dev/null 2>&1 || true
+        echo "auto" | sudo tee "$dev/power_dpm_force_performance_level" >/dev/null 2>&1 || true
     fi
 done
 
@@ -157,4 +164,6 @@ echo "GPU Ring Timeout: $(cat /sys/module/amdgpu/parameters/timeout_period 2>/de
 # Run docker compose container via docker compose run --rm
 RENDER_GID="${RENDER_GID:-$(stat -c %g /dev/dri/renderD128 2>/dev/null || echo 107)}"
 export RENDER_GID
-docker compose run --build --rm --service-ports llama-modes "$@"
+# docker compose run --build --rm --service-ports llama-modes "$@"
+# Run Janas-LLM container (pass -d to run detached)
+docker compose -f infra/janas/docker-compose.yml up --build "$@"
