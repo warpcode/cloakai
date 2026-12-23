@@ -1,0 +1,347 @@
+"""Offline unit tests for the simplified 6-rule infra/colab-qwen4/deploy_qwen4.py."""
+from __future__ import annotations
+
+import ast
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import deploy_qwen4 as dq  # noqa: E402
+
+
+class _FakeProc:
+    def __init__(self, alive: bool = True) -> None:
+        self._alive = alive
+        self.pid = 1234
+
+    def poll(self) -> int | None:
+        return None if self._alive else 255
+
+    def terminate(self) -> None:
+        self._alive = False
+
+    def wait(self, timeout: float | None = None) -> int:
+        self._alive = False
+        return 0
+
+    def kill(self) -> None:
+        self._alive = False
+
+
+class TestActivityGate(unittest.TestCase):
+    def test_is_inference_request(self) -> None:
+        self.assertTrue(dq.is_inference_request(b"POST /v1/chat/completions HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+        self.assertTrue(dq.is_inference_request(b"POST /v1/completions HTTP/1.1\r\n\r\n"))
+        self.assertFalse(dq.is_inference_request(b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+        self.assertFalse(dq.is_inference_request(b"GET /v1/models HTTP/1.1\r\nHost: localhost\r\n\r\n"))
+        self.assertFalse(dq.is_inference_request(b"GET /props HTTP/1.1\r\n\r\n"))
+        self.assertFalse(dq.is_inference_request(b"OPTIONS /v1/chat/completions HTTP/1.1\r\n\r\n"))
+
+    def test_sleeping_proxy_ignores_get_and_wakes_on_post(self) -> None:
+        # Echo server standing in for the SSH-forwarded llama-server.
+        up_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        up_sock.bind(("127.0.0.1", 0))
+        up_sock.listen(5)
+        up_port = up_sock.getsockname()[1]
+
+        def _upstream() -> None:
+            while True:
+                try:
+                    conn, _ = up_sock.accept()
+                except OSError:
+                    return
+                with conn:
+                    req = conn.recv(4096)
+                    if req:
+                        conn.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok")
+
+        t = threading.Thread(target=_upstream, daemon=True)
+        t.start()
+
+        now = [100.0]
+        proxy = dq.ActivityProxy(local_port=0, upstream_port=up_port, wake_timeout=3.0, now_fn=lambda: now[0])
+        proxy.start()
+        try:
+            # 1. GET /health while sleeping must return 503, NOT wake, NOT reset idle.
+            now[0] = 500.0
+            with socket.create_connection(("127.0.0.1", proxy.local_port), timeout=2) as c:
+                c.sendall(b"GET /health HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                resp = c.recv(4096)
+            self.assertIn(b"503 Service Unavailable", resp)
+            self.assertFalse(proxy.wake_event.is_set())
+            self.assertEqual(proxy.idle_seconds(), 400.0)
+
+            # 2. POST /v1/chat/completions sets wake_event, updates activity, forwards once ready.
+            def _wake() -> None:
+                proxy.wake_event.wait(timeout=2.0)
+                proxy.ready_event.set()
+
+            threading.Thread(target=_wake, daemon=True).start()
+            now[0] = 600.0
+            with socket.create_connection(("127.0.0.1", proxy.local_port), timeout=3) as c:
+                c.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 2\r\n\r\n{}")
+                resp = c.recv(4096)
+            self.assertIn(b"200 OK", resp)
+            self.assertTrue(proxy.wake_event.is_set())
+            self.assertEqual(proxy.idle_seconds(), 0.0)
+        finally:
+            proxy.stop()
+            up_sock.close()
+
+    def test_parse_llama_metrics(self) -> None:
+        sample = """
+# HELP llamacpp:prompt_tokens_total Number of prompt tokens processed.
+llamacpp:prompt_tokens_total 1234
+llamacpp:tokens_predicted_total 567
+llamacpp:prompt_tokens_seconds 68.5
+llamacpp:predicted_tokens_seconds 41.2
+llamacpp:requests_processing 1
+llamacpp:requests_deferred 0
+llamacpp:kv_cache_usage_ratio 0.23
+unrelated_metric 99
+"""
+        parsed = dq.parse_llama_metrics(sample)
+        self.assertEqual(parsed["prompt_tokens_total"], 1234.0)
+        self.assertEqual(parsed["tokens_predicted_total"], 567.0)
+        self.assertEqual(parsed["prompt_tok_s"], 68.5)
+        self.assertEqual(parsed["decode_tok_s"], 41.2)
+        self.assertEqual(parsed["requests_processing"], 1.0)
+        self.assertEqual(parsed["kv_cache_ratio"], 0.23)
+        self.assertNotIn("unrelated_metric", parsed)
+
+    def test_monitor_and_status_routes_do_not_wake_or_reset_idle(self) -> None:
+        now = [100.0]
+        proxy = dq.ActivityProxy(
+            local_port=0,
+            upstream_port=1,
+            now_fn=lambda: now[0],
+            status_fn=lambda: {
+                "state": "sleeping",
+                "idle_seconds": proxy.idle_seconds(),
+                "idle_limit_seconds": 3600.0,
+                "idle_remaining_seconds": 3600.0 - proxy.idle_seconds(),
+                "in_flight": 0,
+                "metrics": {},
+            },
+        )
+        proxy.start()
+        try:
+            now[0] = 400.0
+            with socket.create_connection(("127.0.0.1", proxy.local_port), timeout=2) as c:
+                c.sendall(b"GET /_status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                resp = c.recv(8192).decode("utf-8")
+            self.assertTrue(resp.startswith("HTTP/1.1 200 OK"))
+            body = json.loads(resp.split("\r\n\r\n", 1)[1])
+            self.assertEqual(body["state"], "sleeping")
+            self.assertEqual(body["idle_seconds"], 300.0)
+            self.assertFalse(proxy.wake_event.is_set())
+            self.assertEqual(proxy.idle_seconds(), 300.0)
+
+            with socket.create_connection(("127.0.0.1", proxy.local_port), timeout=2) as c:
+                c.sendall(b"GET /monitor HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+                html_resp = c.recv(16384).decode("utf-8")
+            self.assertTrue(html_resp.startswith("HTTP/1.1 200 OK"))
+            self.assertIn("text/html", html_resp)
+            self.assertIn("/_status", html_resp)
+            self.assertFalse(proxy.wake_event.is_set())
+            self.assertEqual(proxy.idle_seconds(), 300.0)
+        finally:
+            proxy.stop()
+
+
+class TestSixRuleKeeper(unittest.TestCase):
+    def _ok(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+
+    def _fail(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.CompletedProcess(args=[], returncode=1, stdout="", stderr="missing")
+
+    def test_no_session_creates_installs_and_forwards(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            return self._ok()
+
+        now = [0.0]
+        proxy = dq.ActivityProxy(0, 1, now_fn=lambda: now[0])
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", hf_token="hf-secret"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        self.assertTrue(proxy.ready_event.is_set())
+        self.assertTrue(any(c[:4] == ["colab", "new", "-s", "qwen4"] and "--high-mem" in c for c in cmds))
+        self.assertTrue(any(c[:2] == ["colab", "upload"] and c[-1] == dq.DEFAULT_REMOTE_SCRIPT for c in cmds))
+        self.assertTrue(any(c[:2] == ["colab", "exec"] and "--timeout" in c and "0" in c for c in cmds))
+        # HF_TOKEN never appears in argv.
+        self.assertFalse(any("hf-secret" in " ".join(c) for c in cmds))
+
+    def test_idle_destroys_session_and_post_wakes(self) -> None:
+        cmds: list[list[str]] = []
+        now = [0.0]
+        proxy = dq.ActivityProxy(0, 1, now_fn=lambda: now[0])
+        proxy.ready_event.set()
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", idle_minutes=60.0),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=lambda cmd, **kw: (cmds.append(cmd), self._ok())[1],
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        keeper.ssh_proc = _FakeProc(True)
+        now[0] = 3599.0
+        self.assertEqual(keeper.step(), "ok")
+        now[0] = 3600.0
+        self.assertEqual(keeper.step(), "slept")
+        self.assertTrue(keeper.sleeping)
+        self.assertFalse(proxy.ready_event.is_set())
+        self.assertIn(["colab", "stop", "-s", "qwen4"], cmds)
+
+        # Still sleeping until a POST triggers wake_event.
+        self.assertEqual(keeper.step(), "sleeping")
+        proxy.wake_event.set()
+        self.assertEqual(keeper.step(), "ready")
+        self.assertFalse(keeper.sleeping)
+
+    def test_broken_rebuilds_and_trips_circuit_breaker(self) -> None:
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", max_failures=1, max_rebuilds=1),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=lambda cmd, **kw: self._fail() if cmd[:2] == ["colab", "new"] else self._ok(),
+            popen_fn=lambda *a, **kw: _FakeProc(False),
+            health_fn=lambda _u: False,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "rebuilt")
+        self.assertEqual(keeper.rebuilds, 1)
+        self.assertEqual(keeper.step(), "circuit_open")
+
+
+class TestCudaAndAuthHelpers(unittest.TestCase):
+    def test_select_cuda_release_avoids_newer_minor(self) -> None:
+        release = {
+            "assets": [
+                {"name": "llama-b1-bin-ubuntu-cuda-13.5-x64.tar.gz", "browser_download_url": "https://x/cuda13.5.tar.gz"},
+                {"name": "llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz", "browser_download_url": "https://x/cuda12.8.tar.gz"},
+                {"name": "cudart-llama-b1-bin-ubuntu-cuda-12.8-x64.tar.gz", "browser_download_url": "https://x/cudart12.8.tar.gz"},
+            ]
+        }
+        primary, cudart = dq.select_cuda_release(release, cuda_major=13, cuda_minor=0)
+        self.assertEqual(primary, "https://x/cuda12.8.tar.gz")
+        self.assertEqual(cudart, "https://x/cudart12.8.tar.gz")
+
+    def test_download_model_401_retries_anonymously(self) -> None:
+        calls: list[dict] = []
+
+        class _Err401(Exception):
+            response = mock.Mock(status_code=401)
+
+        def fake_dl(**kwargs):
+            calls.append(kwargs)
+            if len(calls) == 1:
+                raise _Err401("401 expired")
+            p = Path(kwargs["local_dir"]) / "UD-IQ2_XXS"
+            p.mkdir(parents=True, exist_ok=True)
+            (p / "m-00001-of-00002.gguf").write_bytes(b"a")
+            (p / "m-00002-of-00002.gguf").write_bytes(b"b")
+
+        fake_hf = mock.Mock(snapshot_download=fake_dl)
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(dq.importlib.util, "find_spec", return_value=object()),
+                mock.patch.dict(sys.modules, {"huggingface_hub": fake_hf, "hf_xet": mock.Mock()}),
+            ):
+                main = dq.download_model("iq2-xxs", Path(tmp), hf_token="expired")
+        self.assertEqual(calls[0]["token"], "expired")
+        self.assertIs(calls[1]["token"], False)
+        self.assertEqual(calls[0]["allow_patterns"], ["UD-IQ2_XXS/*.gguf"])
+        self.assertTrue(main.name.endswith("-00001-of-00002.gguf"))
+
+    def test_ssh_agent_pubkey_and_identities_only(self) -> None:
+        self.assertIsNone(dq.select_agent_pubkey("ssh-rsa AAAA user@host\n"))
+        self.assertEqual(
+            dq.select_agent_pubkey("ecdsa-sha2-nistp256 AAAAe\nssh-ed25519 AAAAed\n"),
+            "ssh-ed25519 AAAAed",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_ssh = Path(tmp) / "ssh"
+            empty_ssh.mkdir()
+            ident, ephem = dq.resolve_ssh_identity(None, ssh_dir=empty_ssh, agent_fn=lambda: "ssh-ed25519 AAAAagent")
+            try:
+                self.assertEqual(ident, str(ephem))
+                assert ephem is not None
+                self.assertEqual(ephem.stat().st_mode & 0o777, 0o600)
+                cmd = dq.build_ssh_forward_cmd("qwen4", 12345, 18080, ident)
+                self.assertIn("IdentitiesOnly=yes", cmd)
+                self.assertIn("ControlMaster=no", cmd)
+                self.assertIn("127.0.0.1:12345:127.0.0.1:18080", cmd)
+                self.assertEqual(cmd[-1], "root@colab-runtime")
+            finally:
+                if ephem:
+                    ephem.unlink(missing_ok=True)
+
+    def test_start_server_defaults_to_128k_and_metrics_on_t4(self) -> None:
+        captured: list[list[str]] = []
+
+        def fake_popen(cmd, **kw):
+            captured.append(cmd)
+            return _FakeProc(True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with (
+                mock.patch.object(dq, "detect_gpu", return_value=("Tesla T4", 15360, 51.0, 13, 0)),
+                mock.patch.object(
+                    dq,
+                    "_llama_flags",
+                    return_value={"--load-mode", "--lazy-mode", "-fa", "-np", "--kv-unified", "-ot", "--no-warmup", "--metrics"},
+                ),
+                mock.patch.object(dq.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(dq, "is_server_running", return_value=True),
+            ):
+                dq.start_server("iq2-xxs", work / "llama-server", work / "m.gguf", work_dir=work)
+                dq.start_server("iq2-xxs", work / "llama-server", work / "m.gguf", parallel=2, work_dir=work)
+
+        self.assertEqual(len(captured), 2)
+        cmd = captured[0]
+        self.assertEqual(cmd[cmd.index("--ctx-size") + 1], "131072")
+        self.assertEqual(cmd[cmd.index("-np") + 1], "4")
+        self.assertIn("--kv-unified", cmd)
+        self.assertIn("--metrics", cmd)
+        self.assertIn("--no-warmup", cmd)
+        self.assertNotIn("--n-cpu-moe", cmd)
+        self.assertEqual(captured[1][captured[1].index("-np") + 1], "2")
+
+
+class TestNotebookValidity(unittest.TestCase):
+    def test_notebook_json_and_syntax(self) -> None:
+        nb = json.loads((HERE / "qwen4_colab.ipynb").read_text("utf-8"))
+        self.assertEqual(nb.get("nbformat"), 4)
+        for idx, cell in enumerate(c for c in nb["cells"] if c["cell_type"] == "code"):
+            ast.parse("".join(cell["source"]), filename=f"cell{idx}")
+
+
+if __name__ == "__main__":
+    unittest.main()

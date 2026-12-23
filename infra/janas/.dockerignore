@@ -1,0 +1,8 @@
+.git
+.env*
+!*.example
+*.jns
+*.gguf
+models/
+cache/
+*.md

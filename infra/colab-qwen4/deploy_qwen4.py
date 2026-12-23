@@ -1,0 +1,1084 @@
+#!/usr/bin/env python3
+"""Minimal self-healing Colab deployer for Qwen4-35B-A3B (6-rule loop).
+
+  1. if idle >= 60 min       -> colab stop (zero cost, wakes on next POST)
+  2. if no session           -> colab new --gpu T4 --high-mem
+  3. if no binary/model      -> install cuda-12.8 llama-server + HF Xet GGUF
+  4. if server not running   -> start llama-server on :18080 (full GPU on T4)
+  5. if port not forwarded   -> ssh -N -L via colab ssh --proxy-mode --force
+  6. if broken (N failures)  -> colab stop + rebuild from rule 2
+
+Real-activity idle detection uses a local HTTP Activity Gate on --local-port:
+only POST inference requests reset the idle timer or wake a sleeping VM.
+Health checks hit the internal SSH tunnel port directly and never reset idle.
+"""
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import dataclasses
+import importlib.util
+import json
+import os
+import re
+import select
+import shlex
+import shutil
+import signal
+import socket
+import socketserver
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any, Callable
+
+DEFAULT_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
+DEFAULT_WORK_DIR = Path("/content")
+DEFAULT_REMOTE_PORT = 18080
+DEFAULT_REMOTE_SCRIPT = "/content/deploy_qwen4.py"
+DEFAULT_REMOTE_TOKEN = "/content/.hf_token"
+GITHUB_RELEASES_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases"
+SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+
+# Verified Hugging Face directory globs inside unsloth/Qwen4-35B-A3B-GGUF.
+# Shard 1 holds model+experts; shard 2 holds the ~11 GB IQ4_NL engram table.
+QUANTS: dict[str, tuple[str, ...]] = {
+    "iq1-m": ("UD-IQ1_M/*.gguf",),
+    "iq2-xxs": ("UD-IQ2_XXS/*.gguf",),
+    "iq2-m": ("UD-IQ2_M/*.gguf",),
+    "iq3-xxs": ("UD-IQ3_XXS/*.gguf",),
+    "q4-k-m": ("UD-Q4_K_M/*.gguf",),
+}
+
+# Verified live on Colab T4 (15 GiB VRAM, 51 GiB High-RAM):
+# UD-IQ2_XXS shard 1 (~12 GiB) fits 100% in VRAM with engram on CPU RAM.
+T4_CPU_MOE: dict[str, tuple[int, int]] = {
+    "iq1-m": (0, 0),
+    "iq2-xxs": (0, 0),
+    "iq2-m": (6, 1024),
+    "iq3-xxs": (12, 1024),
+    "q4-k-m": (20, 1024),
+}
+
+
+def _log(msg: str) -> None:
+    print(f"[qwen4] {msg}", flush=True)
+
+
+def _run(
+    cmd: list[str],
+    *,
+    env: dict[str, str] | None = None,
+    check: bool = True,
+    capture: bool = False,
+    timeout: int | None = None,
+    input_data: str | None = None,
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        cmd,
+        env=env,
+        check=check,
+        text=True,
+        input=input_data,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+        timeout=timeout,
+    )
+
+
+def _fmt_err(exc: Exception) -> str:
+    if not isinstance(exc, subprocess.CalledProcessError):
+        return str(exc)
+    out = [f"exit {exc.returncode}: {exc.cmd!r}"]
+    for label, raw in (("stderr", exc.stderr), ("stdout", exc.stdout)):
+        text = raw.decode("utf-8", "replace") if isinstance(raw, bytes) else (raw or "")
+        if text.strip():
+            out.append(f"--- {label} ---\n" + "\n".join(text.strip().splitlines()[-15:]))
+    return "\n".join(out)
+
+
+def _http_ok(url: str, timeout: float = 3.0) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:
+            return resp.status == 200
+    except (urllib.error.URLError, TimeoutError, OSError):
+        return False
+
+
+def _pick_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _tail(path: Path, n: int = 30) -> str:
+    try:
+        return "\n".join(path.read_text("utf-8", "replace").splitlines()[-n:])
+    except OSError:
+        return ""
+
+
+def _validate_session(name: str) -> str:
+    cleaned = name.strip()
+    if not SESSION_RE.match(cleaned):
+        raise ValueError(f"Invalid session name: {name!r}")
+    return cleaned
+
+
+def _parse_cuda_ver(text: str) -> tuple[int, int] | None:
+    m = re.search(r"(?:CUDA Version:|release)\s*(\d+)\.(\d+)", text)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def detect_gpu() -> tuple[str, int, float, int, int]:
+    """Return (gpu_name, vram_mib, ram_gib, cuda_major, cuda_minor)."""
+    ram_gib = 0.0
+    try:
+        m = re.search(r"^MemTotal:\s+(\d+)\s+kB", Path("/proc/meminfo").read_text(), re.M)
+        if m:
+            ram_gib = round(int(m.group(1)) / (1024 * 1024), 1)
+    except OSError:
+        pass
+
+    name, vram_mib, cuda = "CPU", 0, (12, 0)
+    if shutil.which("nvidia-smi"):
+        p = _run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+            check=False, capture=True, timeout=15,
+        )
+        if p.returncode == 0 and p.stdout.strip():
+            parts = [x.strip() for x in p.stdout.splitlines()[0].split(",", 1)]
+            if len(parts) == 2:
+                name, vram_mib = parts[0], int(float(parts[1]))
+        p = _run(["nvidia-smi"], check=False, capture=True, timeout=15)
+        if p.returncode == 0 and (ver := _parse_cuda_ver(p.stdout)):
+            cuda = ver
+    return name, vram_mib, ram_gib, cuda[0], cuda[1]
+
+
+def select_cuda_release(
+    releases: list[dict[str, Any]] | dict[str, Any],
+    cuda_major: int = 12,
+    cuda_minor: int = 0,
+) -> tuple[str, str | None]:
+    """Pick the highest Ubuntu x64 CUDA tarball <= host driver (avoids PTX errors)."""
+    items = [releases] if isinstance(releases, dict) else [
+        r for r in releases if isinstance(r, dict) and len(r.get("assets") or []) > 5
+    ]
+    primary_re = re.compile(r"^llama-.*ubuntu.*cuda.*x64.*\.tar\.gz$", re.I)
+    host_ver = (cuda_major, cuda_minor)
+
+    for rel in items:
+        assets = rel.get("assets") or []
+        cands: list[tuple[tuple[int, int], str, str]] = []
+        for a in assets:
+            n, u = str(a.get("name") or ""), str(a.get("browser_download_url") or "")
+            low = n.lower()
+            if not n or not u or low.startswith("cudart-") or "arm64" in low or "aarch64" in low:
+                continue
+            if not primary_re.search(n):
+                continue
+            m = re.search(r"cuda-(\d+)(?:\.(\d+))?", n, re.I)
+            ver = (int(m.group(1)), int(m.group(2) or 0)) if m else (0, 0)
+            cands.append((ver, n, u))
+        if not cands:
+            continue
+        compat = [c for c in cands if c[0] <= host_ver]
+        ver, cname, curl = max(compat, key=lambda c: c[0]) if compat else min(cands, key=lambda c: c[0])
+        tag = f"{ver[0]}.{ver[1]}" if ver[1] else str(ver[0])
+        cudart = None
+        for pat in (rf"^cudart-.*ubuntu.*cuda-{re.escape(tag)}.*x64.*\.tar\.gz$", r"^cudart-.*ubuntu.*cuda.*x64.*\.tar\.gz$"):
+            rx = re.compile(pat, re.I)
+            for a in assets:
+                an, au = str(a.get("name") or ""), str(a.get("browser_download_url") or "")
+                if "arm64" not in an.lower() and "aarch64" not in an.lower() and rx.search(an):
+                    cudart = au
+                    break
+            if cudart:
+                break
+        return curl, cudart
+    raise RuntimeError("No compatible Ubuntu x64 CUDA llama.cpp release tarball found.")
+
+
+def _fetch_and_extract(url: str, dest: Path) -> None:
+    with tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False) as tf:
+        tar_path = Path(tf.name)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "cloakai-qwen4/1.0"})
+        with urllib.request.urlopen(req, timeout=300) as r, tar_path.open("wb") as out:
+            shutil.copyfileobj(r, out)
+        with tarfile.open(tar_path, "r:gz") as arc:
+            if sys.version_info >= (3, 12):
+                arc.extractall(dest, filter="data")
+            else:
+                arc.extractall(dest)
+    finally:
+        tar_path.unlink(missing_ok=True)
+
+
+def _install_llama(work_dir: Path, cuda_major: int, cuda_minor: int) -> Path:
+    bin_dir = work_dir / "bin"
+    binary = bin_dir / "llama-server"
+    if binary.is_file() and os.access(binary, os.X_OK):
+        return binary
+
+    req = urllib.request.Request(GITHUB_RELEASES_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "cloakai-qwen4/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        releases = json.loads(r.read().decode("utf-8"))
+    primary_url, cudart_url = select_cuda_release(releases, cuda_major, cuda_minor)
+    _log(f"Downloading llama-server: {primary_url}")
+
+    with tempfile.TemporaryDirectory(dir=str(work_dir)) as tmp:
+        ext = Path(tmp)
+        _fetch_and_extract(primary_url, ext)
+        if cudart_url:
+            _log(f"Downloading CUDA runtime: {cudart_url}")
+            _fetch_and_extract(cudart_url, ext)
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        for root, _, files in os.walk(ext):
+            for f in files:
+                if f == "llama-server" or ".so" in f:
+                    src, dst = Path(root) / f, bin_dir / f
+                    dst.unlink(missing_ok=True)
+                    if src.is_symlink():
+                        os.symlink(os.readlink(src), dst)
+                    else:
+                        shutil.copy2(src, dst)
+                        if f == "llama-server":
+                            dst.chmod(dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    if not binary.is_file():
+        raise RuntimeError(f"llama-server missing after extract in {bin_dir}")
+    return binary
+
+
+def _is_hf_401(exc: Exception) -> bool:
+    resp = getattr(exc, "response", None)
+    if getattr(resp, "status_code", None) == 401:
+        return True
+    s = str(exc).lower()
+    return "401" in s or "unauthorized" in s
+
+
+def download_model(quant: str, models_dir: Path, hf_token: str | None = None) -> Path:
+    """Download Qwen4 GGUF via HF Xet, retrying anonymously on expired-token 401."""
+    if quant not in QUANTS:
+        raise ValueError(f"Unknown quant {quant!r}; choose from {sorted(QUANTS)}")
+    if importlib.util.find_spec("hf_xet") is None or importlib.util.find_spec("huggingface_hub") is None:
+        _run([sys.executable, "-m", "pip", "install", "-q", "-U", "huggingface_hub", "hf-xet"])
+    os.environ["HF_XET_HIGH_PERFORMANCE"] = "1"
+    from huggingface_hub import snapshot_download  # type: ignore[import-not-found]
+
+    target = models_dir / quant
+    target.mkdir(parents=True, exist_ok=True)
+    patterns = list(QUANTS[quant])
+    _log(f"Downloading {DEFAULT_REPO} ({patterns[0]}) -> {target}")
+    try:
+        snapshot_download(repo_id=DEFAULT_REPO, allow_patterns=patterns, local_dir=str(target), token=hf_token)
+    except Exception as exc:
+        if hf_token and _is_hf_401(exc):
+            _log("WARNING: HF_TOKEN rejected with 401; retrying anonymously for public repo...")
+            snapshot_download(repo_id=DEFAULT_REPO, allow_patterns=patterns, local_dir=str(target), token=False)
+        else:
+            raise
+    shards = sorted(target.rglob("*.gguf"))
+    first = [p for p in shards if re.search(r"-00001-of-\d+\.gguf$", p.name)]
+    if not shards:
+        raise RuntimeError(f"No .gguf files found in {target}")
+    return first[0] if first else shards[0]
+
+
+def ensure_installed(quant: str = "iq2-xxs", work_dir: Path = DEFAULT_WORK_DIR, hf_token: str | None = None) -> tuple[Path, Path]:
+    """Install llama-server and download the quant in parallel."""
+    work_dir.mkdir(parents=True, exist_ok=True)
+    name, vram_mib, ram_gib, cmaj, cmin = detect_gpu()
+    _log(f"Hardware: {name} ({vram_mib} MiB VRAM, {ram_gib:.1f} GiB RAM, CUDA {cmaj}.{cmin})")
+    if 13000 <= vram_mib < 21000 and ram_gib < 24.0:
+        _log("WARNING: T4 Standard RAM (<24 GiB) is tight; use --high-mem.")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        f_bin = pool.submit(_install_llama, work_dir, cmaj, cmin)
+        f_mod = pool.submit(download_model, quant, work_dir / "models", hf_token)
+        return f_bin.result(), f_mod.result()
+
+
+def is_server_running(port: int = DEFAULT_REMOTE_PORT) -> bool:
+    return _http_ok(f"http://127.0.0.1:{port}/health", timeout=2.0)
+
+
+def _llama_flags(binary: Path, env: dict[str, str]) -> set[str]:
+    p = _run([str(binary), "--help"], env=env, check=False, capture=True, timeout=15)
+    return set(re.findall(r"(?<!\w)(--[a-zA-Z0-9-]+|-[a-zA-Z]{1,4})(?=[\s,=]|$)", (p.stdout or "") + (p.stderr or "")))
+
+
+def start_server(
+    quant: str,
+    binary: Path,
+    model: Path,
+    port: int = DEFAULT_REMOTE_PORT,
+    ctx_size: int | None = None,
+    parallel: int | None = None,
+    work_dir: Path = DEFAULT_WORK_DIR,
+    ready_timeout: int = 180,
+) -> int:
+    """Start llama-server detached with hardware-tuned flags and wait for /health."""
+    _, vram_mib, _, _, _ = detect_gpu()
+    if vram_mib >= 36000:
+        ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 131072, 0, 0, "q8_0", vram_mib < 60000
+    elif vram_mib >= 21000:
+        ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 131072, 8, 2048, "q4_0", True
+    elif vram_mib >= 13000:
+        n_cpu_moe, cache_mib = T4_CPU_MOE.get(quant, (6, 1024))
+        ctx, ctv, offload_engram = 131072, "q4_0", True
+    else:
+        ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 32768, 0, 0, "q4_0", True
+
+    effective_parallel = parallel if parallel is not None else (4 if vram_mib >= 13000 else 1)
+
+    env = os.environ.copy()
+    env["LD_LIBRARY_PATH"] = f"{binary.parent}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
+    flags = _llama_flags(binary, env)
+    cmd = [
+        str(binary), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
+        "-ngl", "99", "--ctx-size", str(ctx_size or ctx), "--cache-type-k", "q8_0", "--cache-type-v", ctv,
+    ]
+    for opt, val in (("--load-mode", "mmap"), ("--lazy-mode", "on"), ("-fa", "on")):
+        if opt in flags:
+            cmd.extend([opt, val])
+    if "-np" in flags:
+        cmd.extend(["-np", str(effective_parallel)])
+    elif "--parallel" in flags:
+        cmd.extend(["--parallel", str(effective_parallel)])
+    if effective_parallel > 1 and "--kv-unified" in flags:
+        cmd.append("--kv-unified")
+    if offload_engram and "-ot" in flags:
+        cmd.extend(["-ot", "per_layer_token_embd=CPU"])
+    if "--no-warmup" in flags:
+        cmd.append("--no-warmup")
+    if "--metrics" in flags:
+        cmd.append("--metrics")
+    if n_cpu_moe > 0 and "--n-cpu-moe" in flags:
+        cmd.extend(["--n-cpu-moe", str(n_cpu_moe)])
+    if n_cpu_moe > 0 and cache_mib > 0 and "--moe-cache-mib" in flags:
+        cmd.extend(["--moe-cache-mib", str(cache_mib)])
+
+    log_path = work_dir / "llama-server.log"
+    _log(f"Starting llama-server: {' '.join(cmd)}")
+    t0 = time.monotonic()
+    with log_path.open("wb") as logf:
+        proc = subprocess.Popen(cmd, env=env, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+    deadline = time.monotonic() + ready_timeout
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            raise RuntimeError(f"llama-server exited ({proc.returncode}):\n{_tail(log_path)}")
+        if is_server_running(port):
+            _log(f"llama-server ready in {time.monotonic() - t0:.1f}s (pid={proc.pid}, port={port})")
+            return proc.pid
+        time.sleep(0.5)
+    raise TimeoutError(f"llama-server did not become healthy in {ready_timeout}s:\n{_tail(log_path)}")
+
+
+def ensure_remote_ready(
+    quant: str = "iq2-xxs",
+    port: int = DEFAULT_REMOTE_PORT,
+    ctx_size: int | None = None,
+    parallel: int | None = None,
+    hf_token: str | None = None,
+    hf_token_file: Path | None = None,
+    work_dir: Path = DEFAULT_WORK_DIR,
+) -> None:
+    """In-Colab entrypoint: skip if running, else install/download and start."""
+    if is_server_running(port):
+        _log(f"llama-server already healthy on http://127.0.0.1:{port}/v1")
+        return
+    token = hf_token
+    if not token and hf_token_file and hf_token_file.is_file():
+        token = hf_token_file.read_text("utf-8").strip() or None
+    if not token:
+        token = os.environ.get("HF_TOKEN") or None
+    binary, model = ensure_installed(quant=quant, work_dir=work_dir, hf_token=token)
+    start_server(
+        quant=quant,
+        binary=binary,
+        model=model,
+        port=port,
+        ctx_size=ctx_size,
+        parallel=parallel,
+        work_dir=work_dir,
+    )
+
+
+# ---------------------------------------------------------------------------
+# SSH identity resolution (supports ~/.ssh/ and ssh-agent public keys)
+# ---------------------------------------------------------------------------
+
+def select_agent_pubkey(ssh_add_output: str) -> str | None:
+    """Return first Ed25519 (preferred) or ECDSA pubkey from `ssh-add -L` (skips RSA)."""
+    ecdsa = None
+    for line in (l.strip() for l in ssh_add_output.splitlines()):
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("ssh-ed25519 "):
+            return line
+        if ecdsa is None and line.startswith(("ecdsa-sha2-nistp256 ", "ecdsa-sha2-nistp384 ", "ecdsa-sha2-nistp521 ")):
+            ecdsa = line
+    return ecdsa
+
+
+def resolve_ssh_identity(
+    identity: str | None = None,
+    *,
+    ssh_dir: Path | None = None,
+    session: str = "qwen4",
+    agent_fn: Callable[[], str | None] | None = None,
+) -> tuple[str | None, Path | None]:
+    """Return (identity_path, temp_pub_to_unlink). Never writes private keys."""
+    if identity:
+        p = Path(os.path.expanduser(identity))
+        if p.is_file():
+            return str(p), None
+        sib = p.with_suffix("") if p.suffix == ".pub" else p.with_suffix(".pub")
+        return (str(sib), None) if sib.is_file() else (None, None)
+
+    base = ssh_dir or (Path.home() / ".ssh")
+    for name in ("id_ed25519.pub", "id_ecdsa.pub"):
+        if (base / name).is_file():
+            return str(base / name), None
+
+    def _query_agent() -> str | None:
+        if not shutil.which("ssh-add"):
+            return None
+        p = _run(["ssh-add", "-L"], check=False, capture=True, timeout=5)
+        return select_agent_pubkey(p.stdout) if p.returncode == 0 and p.stdout else None
+
+    pubkey = (agent_fn or _query_agent)()
+    if not pubkey:
+        return None, None
+    fd, tmp_name = tempfile.mkstemp(prefix=f"qwen4-agent-{_validate_session(session)}-", suffix=".pub")
+    pub_path = Path(tmp_name)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(pubkey + "\n")
+    os.chmod(pub_path, 0o600)
+    return str(pub_path), pub_path
+
+
+def build_ssh_forward_cmd(
+    session: str,
+    local_port: int,
+    remote_port: int = DEFAULT_REMOTE_PORT,
+    identity: str | None = None,
+) -> list[str]:
+    """Build hardened OpenSSH port-forward argv bridged through `colab ssh --proxy-mode`."""
+    safe = _validate_session(session)
+    proxy = f"colab ssh --proxy-mode --force -s {safe}"
+    priv_id = None
+    if identity:
+        exp = os.path.expanduser(identity)
+        proxy += f" --identity {shlex.quote(exp)}"
+        ep = Path(exp)
+        sib = ep.with_suffix("") if ep.suffix == ".pub" else ep
+        priv_id = str(sib) if sib.is_file() else str(ep)
+    cmd = [
+        "ssh", "-N", "-L", f"127.0.0.1:{local_port}:127.0.0.1:{remote_port}",
+        "-o", "ControlMaster=no", "-o", "ControlPath=none",
+        "-o", "ExitOnForwardFailure=yes",
+        "-o", "ServerAliveInterval=15", "-o", "ServerAliveCountMax=3",
+        "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
+        "-o", f"ProxyCommand={proxy}",
+    ]
+    if priv_id:
+        cmd.extend(["-o", "IdentitiesOnly=yes", "-i", priv_id])
+    cmd.append("root@colab-runtime")
+    return cmd
+
+
+# ---------------------------------------------------------------------------
+# Local HTTP Activity Gate (real inference POSTs only; ignores GET /health)
+# ---------------------------------------------------------------------------
+
+_METRIC_KEYS: dict[str, str] = {
+    "llamacpp:prompt_tokens_total": "prompt_tokens_total",
+    "llamacpp:tokens_predicted_total": "tokens_predicted_total",
+    "llamacpp:prompt_tokens_seconds": "prompt_tok_s",
+    "llamacpp:predicted_tokens_seconds": "decode_tok_s",
+    "llamacpp:requests_processing": "requests_processing",
+    "llamacpp:requests_deferred": "requests_deferred",
+    "llamacpp:kv_cache_usage_ratio": "kv_cache_ratio",
+}
+
+_DASHBOARD_HTML = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Qwen4 Colab Monitor</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0;padding:24px;max-width:860px}
+h1{font-size:20px;margin:0 0 16px;display:flex;align-items:center;gap:12px}
+.badge{font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px;text-transform:uppercase;background:#334155}
+.ready{background:#166534;color:#dcfce7}.sleeping{background:#1e3a8a;color:#dbeafe}
+.starting,.rebuilding{background:#92400e;color:#fef3c7}.circuit_open{background:#991b1b;color:#fee2e2}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:16px 0}
+.card{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:14px}
+.label{font-size:12px;color:#94a3b8;margin-bottom:4px}.val{font-size:22px;font-weight:600}
+.bar{height:8px;background:#334155;border-radius:999px;overflow:hidden;margin-top:8px}
+.fill{height:100%;background:#38bdf8;transition:width .4s}
+.err{background:#450a0a;border:1px solid #991b1b;color:#fecaca;border-radius:8px;padding:10px;font-family:monospace;font-size:12px;white-space:pre-wrap;display:none;margin-top:12px}
+a{color:#38bdf8;text-decoration:none;margin-right:16px;font-size:14px}a:hover{text-decoration:underline}
+.meta{color:#94a3b8;font-size:13px;margin-top:12px}
+</style></head><body>
+<h1>Qwen4 Colab Monitor <span id="badge" class="badge">...</span></h1>
+<div class="card"><div class="label">Idle Auto-Destroy Countdown (POST inference only; GET polls ignored)</div>
+<div class="val" id="idle">--</div><div class="bar"><div id="fill" class="fill" style="width:0%"></div></div></div>
+<div class="grid">
+  <div class="card"><div class="label">Decode Speed</div><div class="val" id="dec">--</div></div>
+  <div class="card"><div class="label">Prefill Speed</div><div class="val" id="pre">--</div></div>
+  <div class="card"><div class="label">In-Flight Requests</div><div class="val" id="inf">--</div></div>
+  <div class="card"><div class="label">KV Cache Usage</div><div class="val" id="kv">--</div></div>
+  <div class="card"><div class="label">Prompt Tokens</div><div class="val" id="pt">--</div></div>
+  <div class="card"><div class="label">Predicted Tokens</div><div class="val" id="gt">--</div></div>
+  <div class="card"><div class="label">Rebuilds</div><div class="val" id="reb">--</div></div>
+  <div class="card"><div class="label">Session / GPU</div><div class="val" id="sess" style="font-size:16px">--</div></div>
+</div>
+<div id="err" class="err"></div>
+<div class="meta"><a href="/">Chat UI</a><a href="/_status">JSON /_status</a><a href="/metrics">Prometheus /metrics</a>
+<span id="updated"></span></div>
+<script>
+const fmtDur=s=>{if(s==null)return'off';s=Math.max(0,Math.floor(s));const m=Math.floor(s/60),sec=s%60;return m+'m '+String(sec).padStart(2,'0')+'s';};
+const fmtNum=(v,u='')=>v==null?'--':(Number(v).toFixed(1)+u);
+async function tick(){
+  try{
+    const r=await fetch('/_status',{cache:'no-store'});const d=await r.json();const m=d.metrics||{};
+    const b=document.getElementById('badge');b.textContent=d.state||'unknown';b.className='badge '+(d.state||'');
+    if(d.idle_limit_seconds>0){
+      const rem=d.idle_remaining_seconds??0;
+      document.getElementById('idle').textContent=d.state==='sleeping'?'Sleeping (wake on POST)':fmtDur(rem)+' remaining ('+fmtDur(d.idle_seconds)+' idle)';
+      document.getElementById('fill').style.width=Math.min(100,100*(d.idle_seconds/d.idle_limit_seconds))+'%';
+    }else{document.getElementById('idle').textContent='Disabled ('+fmtDur(d.idle_seconds)+' idle)';document.getElementById('fill').style.width='0%';}
+    document.getElementById('dec').textContent=fmtNum(m.decode_tok_s,' tok/s');
+    document.getElementById('pre').textContent=fmtNum(m.prompt_tok_s,' tok/s');
+    document.getElementById('inf').textContent=d.in_flight??0;
+    document.getElementById('kv').textContent=m.kv_cache_ratio==null?'--':(m.kv_cache_ratio*100).toFixed(1)+'%';
+    document.getElementById('pt').textContent=m.prompt_tokens_total==null?'--':Math.round(m.prompt_tokens_total);
+    document.getElementById('gt').textContent=m.tokens_predicted_total==null?'--':Math.round(m.tokens_predicted_total);
+    document.getElementById('reb').textContent=(d.rebuilds??0)+' / '+(d.max_rebuilds||'∞');
+    document.getElementById('sess').textContent=(d.session||'')+' · '+(d.gpu||'')+' · '+(d.quant||'');
+    const e=document.getElementById('err');
+    if(d.last_error){e.style.display='block';e.textContent='Last error: '+d.last_error;}else{e.style.display='none';}
+    document.getElementById('updated').textContent='Updated '+new Date().toLocaleTimeString();
+  }catch(err){document.getElementById('updated').textContent='Poll failed: '+err;}
+}
+tick();setInterval(tick,3000);
+</script></body></html>
+"""
+
+
+def parse_llama_metrics(text: str) -> dict[str, float]:
+    """Extract key operational gauges/counters from llama-server /metrics."""
+    parsed: dict[str, float] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        name = parts[0].split("{", 1)[0]
+        key = _METRIC_KEYS.get(name)
+        if not key:
+            continue
+        try:
+            parsed[key] = float(parts[1])
+        except ValueError:
+            continue
+    return parsed
+
+
+def _parse_request_target(first_bytes: bytes) -> tuple[str, str]:
+    """Return (METHOD, PATH) from the first HTTP request line."""
+    line = first_bytes.split(b"\r\n", 1)[0].split(b"\n", 1)[0]
+    parts = line.split()
+    if len(parts) < 2:
+        return "", ""
+    method = parts[0].decode("ascii", "ignore").upper()
+    path = parts[1].decode("ascii", "ignore").split("?", 1)[0]
+    return method, path
+
+
+def _send_http_response(sock: socket.socket, status: str, content_type: str, body: bytes) -> None:
+    headers = (
+        f"HTTP/1.1 {status}\r\n"
+        f"Content-Type: {content_type}\r\n"
+        f"Content-Length: {len(body)}\r\n"
+        "Cache-Control: no-store\r\n"
+        "Connection: close\r\n\r\n"
+    ).encode("ascii")
+    sock.sendall(headers + body)
+
+
+def is_inference_request(first_bytes: bytes) -> bool:
+    """Return True only for HTTP POST requests (never GET /health, /v1/models, etc.)."""
+    method, _ = _parse_request_target(first_bytes)
+    return method == "POST"
+
+
+class ActivityProxy:
+    """Loopback TCP proxy tracking real POST inference activity + /monitor UI."""
+
+    def __init__(
+        self,
+        local_port: int,
+        upstream_port: int,
+        wake_timeout: float = 300.0,
+        now_fn: Callable[[], float] = time.monotonic,
+        status_fn: Callable[[], dict[str, Any]] | None = None,
+    ) -> None:
+        self.local_port = local_port
+        self.upstream_port = upstream_port
+        self.wake_timeout = wake_timeout
+        self._now = now_fn
+        self.status_fn = status_fn
+        self._lock = threading.Lock()
+        self.last_activity = self._now()
+        self.in_flight = 0
+        self.wake_event = threading.Event()
+        self.ready_event = threading.Event()
+        self._server: socketserver.ThreadingTCPServer | None = None
+        self._thread: threading.Thread | None = None
+
+    def touch_activity(self) -> None:
+        with self._lock:
+            self.last_activity = self._now()
+
+    def idle_seconds(self) -> float:
+        with self._lock:
+            return 0.0 if self.in_flight > 0 else max(0.0, self._now() - self.last_activity)
+
+    def _default_status(self) -> dict[str, Any]:
+        return {
+            "state": "ready" if self.ready_event.is_set() else "sleeping",
+            "idle_seconds": round(self.idle_seconds(), 1),
+            "in_flight": self.in_flight,
+        }
+
+    def start(self) -> None:
+        proxy = self
+
+        class _Handler(socketserver.BaseRequestHandler):
+            def handle(self) -> None:
+                client = self.request
+                try:
+                    chunk = client.recv(8192)
+                except OSError:
+                    return
+                if not chunk:
+                    return
+                method, path = _parse_request_target(chunk)
+                # Local monitoring routes never touch idle state or wake a sleeping VM.
+                if method == "GET" and path == "/_status":
+                    payload = (proxy.status_fn or proxy._default_status)()
+                    _send_http_response(client, "200 OK", "application/json", json.dumps(payload).encode("utf-8"))
+                    return
+                if method == "GET" and path in ("/monitor", "/_dashboard"):
+                    _send_http_response(client, "200 OK", "text/html; charset=utf-8", _DASHBOARD_HTML.encode("utf-8"))
+                    return
+
+                is_inf = method == "POST"
+                if is_inf:
+                    with proxy._lock:
+                        proxy.in_flight += 1
+                        proxy.last_activity = proxy._now()
+                upstream: socket.socket | None = None
+                try:
+                    if not proxy.ready_event.is_set():
+                        if not is_inf:
+                            _send_http_response(
+                                client,
+                                "503 Service Unavailable",
+                                "application/json",
+                                b'{"status":"sleeping","wake_on_post":true}',
+                            )
+                            return
+                        proxy.wake_event.set()
+                        if not proxy.ready_event.wait(timeout=proxy.wake_timeout):
+                            _send_http_response(
+                                client,
+                                "503 Service Unavailable",
+                                "application/json",
+                                b'{"error":"colab_wake_timeout"}',
+                            )
+                            return
+                    upstream = socket.create_connection(("127.0.0.1", proxy.upstream_port), timeout=10)
+                    upstream.sendall(chunk)
+                    sockets = [client, upstream]
+                    while True:
+                        readable, _, _ = select.select(sockets, [], [], 30.0)
+                        if not readable:
+                            continue
+                        for s in readable:
+                            data = s.recv(65536)
+                            if not data:
+                                return
+                            (upstream if s is client else client).sendall(data)
+                except OSError:
+                    return
+                finally:
+                    if upstream is not None:
+                        upstream.close()
+                    if is_inf:
+                        with proxy._lock:
+                            proxy.in_flight = max(0, proxy.in_flight - 1)
+                            proxy.last_activity = proxy._now()
+
+        class _Server(socketserver.ThreadingTCPServer):
+            allow_reuse_address = True
+            daemon_threads = True
+
+        self._server = _Server(("127.0.0.1", self.local_port), _Handler)
+        self.local_port = int(self._server.server_address[1])
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+
+
+# ---------------------------------------------------------------------------
+# Host-side 6-rule reconcile loop
+# ---------------------------------------------------------------------------
+
+@dataclasses.dataclass(frozen=True)
+class KeeperConfig:
+    session: str = "qwen4"
+    gpu: str = "T4"
+    high_mem: bool = True
+    quant: str = "iq2-xxs"
+    ctx_size: int | None = None
+    parallel: int | None = None
+    local_port: int = 8080
+    remote_port: int = DEFAULT_REMOTE_PORT
+    idle_minutes: float = 60.0
+    interval: float = 15.0
+    max_failures: int = 3
+    max_rebuilds: int = 10
+    ssh_identity: str | None = None
+    hf_token: str | None = None
+    stop_on_exit: bool = False
+    script_path: Path = dataclasses.field(default_factory=lambda: Path(__file__).resolve())
+
+
+class ColabKeeper:
+    """Implements the 6-rule self-healing loop with idle auto-destroy + wake-on-POST."""
+
+    def __init__(
+        self,
+        config: KeeperConfig,
+        *,
+        proxy: ActivityProxy | None = None,
+        ssh_port: int | None = None,
+        run_fn: Callable[..., subprocess.CompletedProcess[str]] = _run,
+        popen_fn: Callable[..., Any] = subprocess.Popen,
+        health_fn: Callable[[str], bool] = _http_ok,
+        sleep_fn: Callable[[float], None] = time.sleep,
+    ) -> None:
+        _validate_session(config.session)
+        self.cfg = config
+        self.ssh_port = ssh_port or _pick_free_port()
+        self.proxy = proxy or ActivityProxy(config.local_port, self.ssh_port)
+        self._run = run_fn
+        self._popen = popen_fn
+        self._health = health_fn
+        self._sleep = sleep_fn
+        self.ssh_proc: Any | None = None
+        self.ssh_log = Path(tempfile.gettempdir()) / f"qwen4-ssh-{config.session}.log"
+        self._identity: str | None = config.ssh_identity
+        self._temp_pub: Path | None = None
+        self.sleeping = False
+        self.failures = 0
+        self.rebuilds = 0
+        self.state = "starting"
+        self.last_error: str | None = None
+        self.proxy.status_fn = self.status_snapshot
+
+    def _fetch_metrics(self) -> dict[str, float]:
+        if not self.proxy.ready_event.is_set():
+            return {}
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{self.ssh_port}/metrics", timeout=1.5) as resp:
+                if resp.status == 200:
+                    return parse_llama_metrics(resp.read().decode("utf-8", "replace"))
+        except (urllib.error.URLError, TimeoutError, OSError):
+            pass
+        return {}
+
+    def status_snapshot(self) -> dict[str, Any]:
+        idle_sec = self.proxy.idle_seconds()
+        limit_sec = self.cfg.idle_minutes * 60.0 if self.cfg.idle_minutes > 0 else 0.0
+        remaining = max(0.0, limit_sec - idle_sec) if limit_sec > 0 else None
+        return {
+            "state": self.state,
+            "session": self.cfg.session,
+            "gpu": self.cfg.gpu,
+            "high_mem": self.cfg.high_mem,
+            "quant": self.cfg.quant,
+            "local_port": self.proxy.local_port,
+            "remote_port": self.cfg.remote_port,
+            "idle_seconds": round(idle_sec, 1),
+            "idle_limit_seconds": round(limit_sec, 1),
+            "idle_remaining_seconds": round(remaining, 1) if remaining is not None else None,
+            "in_flight": self.proxy.in_flight,
+            "rebuilds": self.rebuilds,
+            "max_rebuilds": self.cfg.max_rebuilds,
+            "failures": self.failures,
+            "last_error": self.last_error,
+            "ssh_alive": self._ssh_alive(),
+            "metrics": self._fetch_metrics(),
+        }
+
+    @property
+    def ssh_health_url(self) -> str:
+        return f"http://127.0.0.1:{self.ssh_port}/health"
+
+    def _ssh_alive(self) -> bool:
+        return self.ssh_proc is not None and self.ssh_proc.poll() is None
+
+    def _stop_ssh(self) -> None:
+        if self.ssh_proc is not None and self.ssh_proc.poll() is None:
+            self.ssh_proc.terminate()
+            try:
+                self.ssh_proc.wait(timeout=5)
+            except Exception:
+                self.ssh_proc.kill()
+        self.ssh_proc = None
+
+    def _start_ssh(self) -> bool:
+        self._stop_ssh()
+        cmd = build_ssh_forward_cmd(self.cfg.session, self.ssh_port, self.cfg.remote_port, self._identity)
+        _log(f"Forwarding 127.0.0.1:{self.ssh_port} -> Colab :{self.cfg.remote_port} (client :{self.cfg.local_port})")
+        with self.ssh_log.open("ab") as lf:
+            self.ssh_proc = self._popen(cmd, stdin=subprocess.DEVNULL, stdout=lf, stderr=subprocess.STDOUT)
+        for _ in range(15):
+            if not self._ssh_alive():
+                _log(f"SSH exited ({self.ssh_proc.poll()}):\n{_tail(self.ssh_log, 15)}")
+                return False
+            if self._health(self.ssh_health_url):
+                return True
+            self._sleep(1.0)
+        return False
+
+    def _stop_session(self) -> None:
+        self._stop_ssh()
+        self.proxy.ready_event.clear()
+        self._run(["colab", "stop", "-s", self.cfg.session], check=False, capture=True, timeout=60)
+
+    def _create_session(self) -> None:
+        cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", self.cfg.gpu]
+        if self.cfg.high_mem:
+            cmd.append("--high-mem")
+        _log(f"Creating session {self.cfg.session!r} ({self.cfg.gpu}, high_mem={self.cfg.high_mem})...")
+        self._run(cmd, check=True, capture=True, timeout=180)
+
+    def _ensure_remote(self) -> None:
+        self._run(["colab", "upload", "-s", self.cfg.session, str(self.cfg.script_path), DEFAULT_REMOTE_SCRIPT], check=True, capture=True, timeout=60)
+        argv = ["python3", DEFAULT_REMOTE_SCRIPT, "--remote", "--quant", self.cfg.quant, "--port", str(self.cfg.remote_port)]
+        if self.cfg.ctx_size is not None:
+            argv.extend(["--ctx-size", str(self.cfg.ctx_size)])
+        if self.cfg.parallel is not None:
+            argv.extend(["--parallel", str(self.cfg.parallel)])
+        if self.cfg.hf_token:
+            fd, tmp = tempfile.mkstemp(prefix="qwen4-tok-")
+            tp = Path(tmp)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    f.write(self.cfg.hf_token + "\n")
+                os.chmod(tp, 0o600)
+                self._run(["colab", "upload", "-s", self.cfg.session, str(tp), DEFAULT_REMOTE_TOKEN], check=True, capture=True, timeout=30)
+            finally:
+                tp.unlink(missing_ok=True)
+            argv.extend(["--hf-token-file", DEFAULT_REMOTE_TOKEN])
+
+        code = (
+            "import os, subprocess, sys\n"
+            f"if os.path.isfile({DEFAULT_REMOTE_TOKEN!r}): os.chmod({DEFAULT_REMOTE_TOKEN!r}, 0o600)\n"
+            f"p = subprocess.Popen({argv!r}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)\n"
+            "[print(l, end='', flush=True) for l in p.stdout]\n"
+            "sys.exit(p.wait())\n"
+        )
+        proc = self._run(["colab", "exec", "-s", self.cfg.session, "--timeout", "0"], check=True, capture=True, timeout=600, input_data=code)
+        for line in (proc.stdout or "").splitlines():
+            if line.strip():
+                _log(f"  [vm] {line}")
+
+    def step(self) -> str:
+        # Rule 1: idle >= idle_minutes -> destroy VM (zero cost until next POST).
+        if self.cfg.idle_minutes > 0 and not self.sleeping and self.proxy.idle_seconds() >= self.cfg.idle_minutes * 60:
+            _log(f"Idle for >= {self.cfg.idle_minutes:.0f} min (no POST inference); destroying session {self.cfg.session!r}.")
+            self._stop_session()
+            self.sleeping = True
+            self.state = "sleeping"
+            return "slept"
+
+        # Wake on real POST traffic while sleeping.
+        if self.sleeping:
+            if not self.proxy.wake_event.is_set():
+                self.state = "sleeping"
+                return "sleeping"
+            _log("POST inference received while sleeping; waking Colab VM...")
+            self.proxy.wake_event.clear()
+            self.proxy.touch_activity()
+            self.sleeping = False
+            self.failures = 0
+            self.state = "starting"
+
+        # Fast path: tunnel up and remote /health == 200.
+        if self._ssh_alive() and self._health(self.ssh_health_url):
+            self.failures = 0
+            self.last_error = None
+            self.state = "ready"
+            self.proxy.ready_event.set()
+            return "ok"
+
+        self.proxy.ready_event.clear()
+        self.state = "starting"
+        try:
+            # Rule 2: if no session -> create session.
+            has_session = self._run(["colab", "status", "-s", self.cfg.session], check=False, capture=True, timeout=30).returncode == 0
+            if not has_session:
+                self._create_session()
+            # Rule 3 & 4: if no model/server or not running -> install & start.
+            self._ensure_remote()
+            # Rule 5: if not port-forwarded -> port forward.
+            if self._start_ssh():
+                self.failures = 0
+                self.last_error = None
+                self.state = "ready"
+                self.proxy.ready_event.set()
+                return "ready"
+            self.failures += 1
+            self.last_error = f"SSH port-forward health check failed ({self.failures}/{self.cfg.max_failures})"
+        except (OSError, subprocess.SubprocessError, RuntimeError) as exc:
+            self.failures += 1
+            self.last_error = _fmt_err(exc)
+            _log(f"Repair attempt failed ({self.failures}/{self.cfg.max_failures}): {self.last_error}")
+
+        # Rule 6: if broken -> rebuild (with circuit breaker).
+        if self.failures >= self.cfg.max_failures:
+            if self.cfg.max_rebuilds > 0 and self.rebuilds >= self.cfg.max_rebuilds:
+                self.state = "circuit_open"
+                _log(f"Circuit breaker open: reached max_rebuilds={self.cfg.max_rebuilds}.")
+                return "circuit_open"
+            self.rebuilds += 1
+            self.failures = 0
+            self.state = "rebuilding"
+            _log(f"Broken; rebuilding session {self.cfg.session!r} (rebuild #{self.rebuilds})...")
+            self._stop_session()
+            self._sleep(min(60.0, 10.0 * self.rebuilds))
+            return "rebuilt"
+        return "retrying"
+
+    def run(self) -> int:
+        for b in ("colab", "ssh"):
+            if not shutil.which(b):
+                raise RuntimeError(f"Required tool {b!r} not found on PATH.")
+        ident, temp_pub = resolve_ssh_identity(self.cfg.ssh_identity, session=self.cfg.session)
+        if not ident:
+            raise RuntimeError("No Ed25519/ECDSA SSH key found in ~/.ssh/ or ssh-agent (Colab rejects RSA).")
+        self._identity, self._temp_pub = ident, temp_pub
+        if temp_pub:
+            _log(f"Using Ed25519/ECDSA pubkey from ssh-agent: {temp_pub}")
+
+        stopping = False
+        signal.signal(signal.SIGINT, lambda *_: _set_stop())
+        signal.signal(signal.SIGTERM, lambda *_: _set_stop())
+
+        def _set_stop() -> None:
+            nonlocal stopping
+            stopping = True
+
+        self.proxy.start()
+        _log(
+            f"Monitor: http://127.0.0.1:{self.proxy.local_port}/monitor | "
+            f"Chat: http://127.0.0.1:{self.proxy.local_port}/ | "
+            f"OpenAI: http://127.0.0.1:{self.proxy.local_port}/v1 "
+            f"(idle destroy: {self.cfg.idle_minutes:.0f}m, wake-on-POST)"
+        )
+        try:
+            while not stopping:
+                if self.step() == "circuit_open":
+                    return 2
+                if self.sleeping:
+                    self.proxy.wake_event.wait(timeout=min(5.0, self.cfg.interval))
+                else:
+                    slept = 0.0
+                    while not stopping and slept < self.cfg.interval:
+                        self._sleep(min(1.0, self.cfg.interval - slept))
+                        slept += 1.0
+            return 0
+        finally:
+            self.proxy.stop()
+            self._stop_ssh()
+            if self._temp_pub:
+                self._temp_pub.unlink(missing_ok=True)
+            if self.cfg.stop_on_exit:
+                self._stop_session()
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Minimal 6-rule self-healing Qwen4-35B-A3B Colab runner.")
+    p.add_argument("--remote", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--colab-watch", action="store_true", help=argparse.SUPPRESS)
+    p.add_argument("--session", default="qwen4", help="Colab session name (default: qwen4).")
+    p.add_argument("--gpu", default="T4", help="Colab GPU type (default: T4; e.g. L4, A100).")
+    p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM (default: enabled).")
+    p.add_argument("--quant", default="iq2-xxs", choices=sorted(QUANTS), help="Quant slug (default: iq2-xxs).")
+    p.add_argument("--ctx-size", type=int, default=None, help="Override context size.")
+    p.add_argument("--parallel", "-np", type=int, default=None, help="Parallel llama-server slots sharing unified KV (default: 4 on GPU, 1 on CPU).")
+    p.add_argument("--local-port", type=int, default=8080, help="Local client port (default: 8080).")
+    p.add_argument("--port", type=int, default=DEFAULT_REMOTE_PORT, help=f"Remote Colab port (default: {DEFAULT_REMOTE_PORT}).")
+    p.add_argument("--idle-minutes", type=float, default=60.0, help="Destroy VM after N idle min with no POST inference (0=off, default: 60).")
+    p.add_argument("--interval", type=float, default=15.0, help="Check interval in seconds (default: 15).")
+    p.add_argument("--max-rebuilds", type=int, default=10, help="Circuit breaker max rebuilds (0=unlimited, default: 10).")
+    p.add_argument("--ssh-identity", "-i", default=None, help="Ed25519/ECDSA key path (.pub or private).")
+    p.add_argument("--hf-token-file", type=Path, default=None, help="Optional file containing HF_TOKEN.")
+    p.add_argument("--stop-on-exit", action="store_true", help="Stop Colab VM on Ctrl-C.")
+    return p.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    if args.remote:
+        ensure_remote_ready(
+            quant=args.quant,
+            port=args.port,
+            ctx_size=args.ctx_size,
+            parallel=args.parallel,
+            hf_token_file=args.hf_token_file,
+        )
+        return 0
+    hf_token = args.hf_token_file.read_text("utf-8").strip() if args.hf_token_file and args.hf_token_file.is_file() else os.environ.get("HF_TOKEN")
+    cfg = KeeperConfig(
+        session=args.session,
+        gpu=args.gpu,
+        high_mem=args.high_mem,
+        quant=args.quant,
+        ctx_size=args.ctx_size,
+        parallel=args.parallel,
+        local_port=args.local_port,
+        remote_port=args.port,
+        idle_minutes=args.idle_minutes,
+        interval=args.interval,
+        max_rebuilds=args.max_rebuilds,
+        ssh_identity=args.ssh_identity,
+        hf_token=hf_token or None,
+        stop_on_exit=args.stop_on_exit,
+    )
+    return ColabKeeper(cfg).run()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
