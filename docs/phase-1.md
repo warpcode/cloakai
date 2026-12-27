@@ -2,6 +2,9 @@
 
 **Issue:** [#13](https://github.com/warpcode/cloakai/issues/13) · **Epic:** [#11](https://github.com/warpcode/cloakai/issues/11)
 
+> [!NOTE]
+> Historical Phase 1 record. Current counts and layouts (6 targets including `gemini-cli`, 2 plugins `dev` and `big-pickle`, 77 compiler tests, stdio MCP entries in `clients/`) are documented in [README.md](../README.md).
+
 The thesis test. One source, five targets, one edited file.
 
 ---

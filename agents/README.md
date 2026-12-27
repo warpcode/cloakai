@@ -1,72 +1,99 @@
 # agents/
 
-The container that wraps the agent. Not the agent's configuration — that lives in
-[`../plugins/dev/`](../plugins/dev/), and it is compiled into
-[`../dist/dev/`](../dist/dev/) before the image is built.
+Container definitions that wrap compiled plugins from [`../dist/`](../dist/) (never directly from [`../plugins/`](../plugins/), so container images and locally installed plugins stay identical).
 
 ## Layout
 
-```
+```text
 agents/
-├── dev.Dockerfile              the image: two modes off one config
+├── dev.Dockerfile              cloakai/dev:latest (code-review & release-notes skills)
+├── big-pickle.Dockerfile       cloakai/big-pickle:latest (free model assistant, adds Python/Node)
 ├── cloakai-entrypoint.sh       run-cmd | mcp | mcp-http | shell
-├── cloakai-healthcheck.sh      a real MCP probe for compose
-└── isolation-flags             THE flag set, shared by run.sh and the tests
+├── cloakai-healthcheck.sh      HTTP MCP initialize probe (for mcp-http)
+└── isolation-flags             canonical isolation flags shared across scripts and tests
 ```
 
-## `dev.Dockerfile`
+## Images
 
-Two modes off one image, so there is no per-mode image to maintain:
+Both Dockerfiles share the same base structure: copy `/docker-agent` statically from `docker/docker-agent:latest` onto `debian:bookworm-slim` (glibc is required because the `opencode` installer produces a glibc binary), install `opencode` and move it from `/root/.opencode/bin/opencode` to `/usr/local/bin/opencode` (removing `/root/.opencode` because `opencode` writes `.gitignore` into its install dir and fails under `--read-only`), set XDG env vars plus `OPENCODE_DISABLE_AUTOUPDATE=1` and `OPENCODE_DISABLE_MODELS_FETCH=1`, copy `dist/${PLUGIN}` to `/agent`, and set `ENTRYPOINT ["/usr/local/bin/cloakai-entrypoint"]`.
 
-| Mode | What it does |
-|---|---|
-| `run` | The harness CLI, with your project directory mounted. The daily path. |
-| `mcp` | `docker agent serve mcp` over HTTP, exposing the agent as one MCP tool. |
-| `shell` | A shell, for debugging. |
+| Dockerfile | Default `ARG PLUGIN` | Extra packages | Healthcheck script | `WORKDIR` |
+| --- | --- | --- | --- | --- |
+| `dev.Dockerfile` | `dev` | `bash`, `ca-certificates`, `curl`, `git`, `ripgrep`, `procps` | Yes (`/usr/local/bin/cloakai-healthcheck`) | `/workspace` |
+| `big-pickle.Dockerfile` | `big-pickle` | `ca-certificates`, `curl`, `git`, `ripgrep`, `python3`, `nodejs`, `npm` | No | `/agent` |
 
-`run` mode is what `./scripts/run.sh` uses. `mcp` mode is what a gateway would reach, and what
-`docker compose up` starts as a supervised service.
+Build commands:
+
+```bash
+# dev image (compiles first)
+./scripts/build.sh
+
+# custom plugin using dev.Dockerfile
+PLUGIN=custom IMAGE=cloakai/custom ./scripts/build.sh
+
+# big-pickle image (scripts/build.sh hardcodes agents/dev.Dockerfile today)
+./scripts/compile.sh --quiet
+docker build -f agents/big-pickle.Dockerfile -t cloakai/big-pickle:latest .
+```
+
+## Entrypoint modes (`cloakai-entrypoint.sh`)
+
+| Mode | Command executed | Notes |
+| --- | --- | --- |
+| `run-cmd <cmd...>` | `exec "$@"` | Used by `cloakai agents` / `cloakai prompt`; executes the command from `agent.json` verbatim |
+| `mcp` | `exec docker-agent serve mcp /agent/agent.yaml -a dev` | **Stdio** MCP server (writes zero startup noise to stdout); used by `cloakai mcp` and client `mcp.json` configs |
+| `mcp-http` | `exec docker-agent serve mcp /agent/agent.yaml -a dev --http --listen 0.0.0.0:8081 --insecure-no-auth` | Networked HTTP MCP server for internal-only networks; never publish its port |
+| `shell [args...]` | `exec /bin/bash "$@"` | Interactive shell for debugging |
+
+Two current discrepancies in `cloakai-entrypoint.sh`:
+- Lines 40 and 52 hardcode `-a dev` for `mcp` and `mcp-http`, whereas `plugins/big-pickle/io.github.warpcode.cloakai/agent.json` declares `-a big-pickle`.
+- Defaulting an empty mode arg to `run` falls into the `*)` usage arm (exit `2`); `scripts/run.sh:148` still passes `run` instead of `run-cmd`.
+
+Note: root [`../docker-compose.yml`](../docker-compose.yml) runs `cloakai-llama` (`llama-server` + LiteLLM), not an agent container.
+
+## Healthcheck (`cloakai-healthcheck.sh`)
+
+Used for `mcp-http` services (not `run-cmd` one-shots or stdio `mcp`): sends a streamable-HTTP JSON-RPC `initialize` `POST` to `http://127.0.0.1:${CLOAKAI_MCP_PORT:-8081}/mcp` with an 8s timeout and checks for `"serverInfo"` in the SSE-framed response.
 
 ## `isolation-flags`
 
-The isolation posture, as a shell word list. It is read by **both** `scripts/run.sh` and
-`scripts/isolation-tests.sh`, so the container you run and the container that is tested cannot drift
-apart. Every flag carries the reason it exists in a comment beside it.
+A comment-annotated shell word list read by `scripts/run.sh`, `scripts/isolation-tests.sh`, and verified against `plugins/*/io.github.warpcode.cloakai/agent.json` and `dist/agents.json` by `scripts/check-isolation-parity.sh`:
 
-The set is not cargo-culted. Each flag was derived by escalating one at a time and reading the next
-failure — see [`../docs/verification/phase-0.md`](../docs/verification/phase-0.md) Check 3. The four
-`--tmpfs` mounts are each required, and each was found only by reading the next `EROFS`.
-
-## Two things that are deliberately absent
-
-**`--privileged`.** Root-equivalent on the host.
-
-**`/var/run/docker.sock`.** Lets the agent start sibling containers, which defeats the entire
-isolation model. A test asserts neither appears anywhere in the repository.
-
-## The image ships generated output
-
-The Dockerfile copies `dist/dev`, not `plugins/dev`. That way the image and a locally installed
-plugin are guaranteed to be the same thing, because both come from the compiler.
-
-`ARG PLUGIN` selects a different tree if you build one: `PLUGIN=other ./scripts/build.sh`.
-
-## Cleaning up after a run
-
-MCP containers exist to sit and wait for stdin, so they leak if the thing that
-spawned them dies first. Both harnesses now clean up unconditionally — on success,
-on failure, and on interrupt:
-
-```bash
-# nothing from a run should outlive it
-docker ps -a --filter "label=cloakai.call=1"
-
-# remove anything left over from an interrupted run
-docker ps -aq --filter "label=cloakai.call=1" | xargs -r docker rm -f
+```text
+--read-only
+--tmpfs /tmp
+--tmpfs /root/.local
+--tmpfs /root/.config
+--tmpfs /root/.cache
+--cap-drop=ALL
+--security-opt no-new-privileges
+--pids-limit=1024
+--memory=4g
+--cpus=2
 ```
 
-Every call container is labelled `cloakai.call=1`, so that filter is precise and
-cannot catch anything that is not ours.
+- All four `--tmpfs` mounts are required under `--read-only` (see [`../docs/verification/phase-0.md`](../docs/verification/phase-0.md) Check 3).
+- `--network` is intentionally omitted: there is no cloakai-managed default network. An agent attaches to a network only if its `agent.json` declares `"network"` (neither `dev` nor `big-pickle` does today).
+- `--privileged` and `/var/run/docker.sock` are deliberately absent and rejected by `scripts/check-isolation-parity.sh`.
 
-Both CLI shapes pass `--rm`, so a normal exit needs no cleanup at all. The label
-filter is for the abnormal exits: a Ctrl-C, a test timeout, a dropped client.
+## Cleaning up containers
+
+Both `cloakai agents`/`prompt` and `cloakai mcp` pass `--rm` and label containers with:
+- `cloakai.call=1`
+- `cloakai.started=<epoch>`
+- `cloakai.instance=<agent-name>`
+
+For abnormal exits (Ctrl-C, test timeouts, killed clients):
+
+```bash
+# List active or leftover agent containers
+cloakai status
+docker ps -a --filter "label=cloakai.call=1"
+
+# Dry-run or run age-based reaper (default --max-lifetime 900s)
+python3 scripts/cloakai-reap.py --once --dry-run
+python3 scripts/cloakai-reap.py --once
+
+# Force-remove all labeled containers
+docker ps -aq --filter "label=cloakai.call=1" | xargs -r docker rm -f
+```

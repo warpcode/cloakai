@@ -1,14 +1,15 @@
 # Qwen4-35B-A3B on Google Colab (`T4 High-RAM` / `L4` / `A100`)
 
-Minimal single-file 6-rule runner ([deploy_qwen4.py](deploy_qwen4.py)) plus a thin 3-cell notebook ([qwen4_colab.ipynb](qwen4_colab.ipynb)).
+Single-file 6-rule keeper ([deploy_qwen4.py](deploy_qwen4.py)) plus a thin 3-cell notebook ([qwen4_colab.ipynb](qwen4_colab.ipynb)).
 
-## Quick Start
+## Quick start
 
 ```sh
 # Install google-colab-cli once
 uv tool install google-colab-cli
 
-# Keep Qwen4 available at http://127.0.0.1:8082/v1 (destroys VM after 60m idle, wakes on next POST)
+# Keep Qwen4 available at http://127.0.0.1:8082/v1
+# (default --local-port is 8080; use 8082 to avoid colliding with cloakai-llama)
 python3 infra/colab-qwen4/deploy_qwen4.py \
   --session qwen4 \
   --gpu T4 \
@@ -20,22 +21,61 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
 
 `ssh-agent` keys (`ssh-add -L`) work automatically: if no `~/.ssh/id_ed25519.pub` or `id_ecdsa.pub` exists, the runner exports the first Ed25519/ECDSA **public** key to a temporary `0600` `.pub` file (deleted on exit) and passes `-o IdentitiesOnly=yes`. Google Colab rejects RSA (`id_rsa`).
 
-## The 6 Rules
+## CLI flags & environment variables
+
+| Flag / Env var | Default | Notes |
+| --- | --- | --- |
+| `--session` | `qwen4` | Colab session name (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |
+| `--gpu` | `T4` | Colab GPU type (e.g. `T4`, `L4`, `A100`) |
+| `--high-mem` / `--no-high-mem` | enabled | Request High-RAM VM |
+| `--quant` | `iq2-xxs` | One of `iq1-m`, `iq2-xxs`, `iq2-m`, `iq3-xxs`, `q4-k-m` |
+| `--ctx-size` | auto by VRAM | Override `llama-server` `--ctx-size` |
+| `--parallel`, `-np` | `4` (GPU) / `1` (CPU) | Parallel slots sharing unified KV (`--kv-unified` when `> 1`) |
+| `--local-port` | `8080` | Local `ActivityProxy` port (`127.0.0.1`); pass `8082` alongside `cloakai-llama` |
+| `--port` | `18080` | Remote Colab `llama-server` port (Colab occupies `:8080`) |
+| `--idle-minutes` | `60` | Destroy VM after N minutes without `POST` inference (`0` disables) |
+| `--interval` | `15` | Health reconcile loop interval in seconds |
+| `--max-rebuilds` | `10` | Circuit breaker cap (`0` = unlimited); exits with status `2` when open |
+| `--ssh-identity`, `-i` | auto | Explicit Ed25519/ECDSA key path (`.pub` or private) |
+| `--hf-token-file` / `HF_TOKEN` | *(unset)* | Optional Hugging Face token (uploaded temporarily with mode `0600`; falls back anonymously on HTTP `401`) |
+| `--stop-on-exit` | off | Call `colab stop` on Ctrl-C / SIGTERM |
+
+SSH logs are written to `<tempdir>/qwen4-ssh-<session>.log` (e.g. `/tmp/qwen4-ssh-qwen4.log`).
+
+## Quant slugs & VRAM-tier defaults (`start_server`)
+
+All quants pull from `unsloth/Qwen4-35B-A3B-GGUF` (shard 1 = model/experts, shard 2 = ~11 GiB `IQ4_NL` engram table):
+
+| Hardware VRAM | Default `ctx` | `n_cpu_moe` / `moe_cache_mib` | KV (`K`/`V`) | Engram to CPU (`-ot per_layer_token_embd=CPU`) | Default `parallel` |
+| --- | --- | --- | --- | --- | --- |
+| `>= 36,000` MiB (e.g. A100) | `131072` | `0` / `0` | `q8_0` / `q8_0` | if `< 60,000` MiB | `4` |
+| `>= 21,000` MiB (e.g. L4) | `131072` | `8` / `2048` | `q8_0` / `q4_0` | yes | `4` |
+| `>= 13,000` MiB (e.g. T4) | `131072` | per `T4_CPU_MOE` below | `q8_0` / `q4_0` | yes | `4` |
+| `< 13,000` MiB (CPU/small GPU) | `32768` | `0` / `0` | `q8_0` / `q4_0` | yes | `1` |
+
+`T4_CPU_MOE` table on Tesla T4 (15 GiB VRAM, 51 GiB High-RAM):
+- `iq1-m`: `(0, 0)`
+- `iq2-xxs`: `(0, 0)` *(default)*
+- `iq2-m`: `(6, 1024)`
+- `iq3-xxs`: `(12, 1024)`
+- `q4-k-m`: `(20, 1024)`
+
+## The 6 rules
 
 1. **Idle ≥ `--idle-minutes` (default `60`)** → `colab stop` (zero compute cost until next `POST` inference request).
-2. **No session** → `colab new --gpu <gpu> [--high-mem]`.
-3. **No binary / model** → downloads prebuilt CUDA tarball (`<= host driver`, e.g. `cuda-12.8` on Colab's CUDA `13.0` driver) + `unsloth/Qwen4-35B-A3B-GGUF` via HF Xet (anonymous fallback on HTTP `401`) in parallel.
-4. **Server not running** → starts `llama-server` on remote `:18080` (Colab occupies `:8080`) with **128k (`131072`) unified KV context**, **`-np 4` parallel slots** (override via `--parallel`), and full-GPU T4 flags (`-ngl 99 --kv-unified --no-warmup -fa on --metrics -ot per_layer_token_embd=CPU`). Qwen4's 3:1 recurrent/full-attention hybrid (only 10 full-attention layers, 2 KV heads × 256 dim) keeps the 128k `q8_0`/`q4_0` KV cache compact.
-5. **Port not forwarded** → opens `ssh -N -L` via `colab ssh --proxy-mode --force` with keepalives (`ControlMaster=no`, `ControlPath=none`).
+2. **No session** → `colab new -s <session> --gpu <gpu> [--high-mem]`.
+3. **No binary / model** → downloads prebuilt Ubuntu x64 CUDA tarball (`<= host driver`, e.g. `cuda-12.8` on Colab's CUDA `13.0` driver) + `unsloth/Qwen4-35B-A3B-GGUF` via HF Xet (anonymous fallback on HTTP `401`) in parallel.
+4. **Server not running** → starts `llama-server` on remote `:18080` with `--load-mode mmap --lazy-mode on -fa on -ngl 99 --no-warmup --metrics` (guarded by runtime `--help` flag detection) plus the VRAM-tier settings above.
+5. **Port not forwarded** → opens `ssh -N -L` via `colab ssh --proxy-mode --force` with keepalives (`ControlMaster=no`, `ControlPath=none`, `ExitOnForwardFailure=yes`, `ServerAliveInterval=15`).
 6. **Broken (`3` consecutive failures)** → `colab stop` + rebuild from rule 2 (guarded by `--max-rebuilds`).
 
-## How Real-Activity Idle Detection Works
+## How real-activity idle detection works
 
 ```text
 Client (LiteLLM / IDE / curl) ──► 127.0.0.1:8082 (ActivityProxy)
                                        │  resets idle ONLY on POST requests
                                        │  pauses idle while POST is in flight
-                                       │  GET /health & /v1/models return 503 while sleeping
+                                       │  GET /health, /v1/models, /metrics return 503 while sleeping
                                        ▼
                                   127.0.0.1:<ephemeral_port> (ssh -N -L) ──► Colab :18080
                                        ▲
@@ -43,23 +83,23 @@ Keeper health checks ──────────────────┘  
 ```
 
 - Health probes never touch the idle timer.
-- Polling `GET /health` or `GET /v1/models` from clients neither resets idle nor wakes a sleeping VM.
-- Any real `POST` (e.g. `/v1/chat/completions`) resets the idle timer, pauses it for the duration of streaming responses, and automatically wakes a destroyed VM.
+- Polling `GET /health`, `GET /v1/models`, or `GET /metrics` from clients neither resets idle nor wakes a sleeping VM (returning `503` while sleeping).
+- Any real `POST` (e.g. `/v1/chat/completions`) resets the idle timer, pauses it for the duration of streaming responses, and automatically wakes a destroyed VM (up to `wake_timeout=300s`).
 
-## Operational Dashboard
+## Operational dashboard
 
-When the keeper is running on `--local-port 8082`:
+When the keeper is running (e.g. `--local-port 8082`):
 
-- **`http://127.0.0.1:8082/monitor`** *(alias `/_dashboard`)* — auto-refreshing operational dashboard showing VM state (`ready` / `sleeping` / `starting` / `rebuilding`), idle auto-destroy countdown bar, decode/prefill tok/s, in-flight requests, KV cache %, token totals, rebuild count, and last error.
-- **`http://127.0.0.1:8082/_status`** — JSON snapshot powering the dashboard.
-- **`http://127.0.0.1:8082/metrics`** — Prometheus metrics (`--metrics` enabled on `llama-server`).
-- **`http://127.0.0.1:8082/`** — built-in `llama-server` Chat UI.
+- **`http://127.0.0.1:8082/monitor`** *(alias `/_dashboard`)* — auto-refreshing HTML dashboard (served locally by `ActivityProxy`) showing VM state (`ready` / `sleeping` / `starting` / `rebuilding` / `circuit_open`), idle countdown bar, decode/prefill tok/s, in-flight requests, KV cache %, token totals, rebuild count, and last error.
+- **`http://127.0.0.1:8082/_status`** — JSON snapshot powering the dashboard (served locally).
+- **`http://127.0.0.1:8082/metrics`** — Prometheus metrics proxied from `llama-server` when ready (`503` when sleeping).
+- **`http://127.0.0.1:8082/`** — built-in `llama-server` Chat UI (`503` when sleeping).
 
 None of `/monitor`, `/_dashboard`, `/_status`, or `/metrics` reset the idle timer or wake a sleeping VM.
 
-## Measured Live Benchmark (Colab Tesla T4 High-RAM, `iq2-xxs`)
+## Measured live benchmark (Colab Tesla T4 High-RAM, `iq2-xxs`)
 
-| Metric | Measured Value |
+| Metric | Measured value |
 | --- | ---: |
 | Model download (`UD-IQ2_XXS`, 23.4 GB, cold Xet) | ~68 s *(cached: **0.4 s**)* |
 | Prebuilt CUDA 12.8 `llama-server` (`b13662`) | ~23 s |
@@ -68,11 +108,16 @@ None of `/monitor`, `/_dashboard`, `/_status`, or `/metrics` reset the idle time
 | Single-stream prefill / decode | **79.9 tok/s** prefill / **45.4 tok/s** decode |
 | 4× concurrent aggregate *(4 slots at once)* | **54.9 tok/s** total *(21.7–23.3 tok/s per stream)* |
 
-## Notebook Usage
+## Notebook usage
 
-Open [qwen4_colab.ipynb](qwen4_colab.ipynb) on a **T4 GPU + High-RAM** (or **L4**) runtime and run Cell 1. It reuses `/content/deploy_qwen4.py` if present or fetches it from GitHub, then serves `http://127.0.0.1:18080/v1`.
+Open [qwen4_colab.ipynb](qwen4_colab.ipynb) on a **T4 GPU + High-RAM** (or **L4**) runtime. Parameters in Cell 1: `QUANT` (default `"iq2-xxs"`), `CTX_SIZE` (`0` = auto), and `SCRIPT_SOURCE_URL` (raw GitHub `main` URL for `deploy_qwen4.py`).
+- Cell 1 installs and starts `http://127.0.0.1:18080/v1` (reusing `/content/deploy_qwen4.py` if present).
+- Cell 2 runs a `/v1/chat/completions` smoke test and prints timings.
+- Cell 3 checks `nvidia-smi` + `/content/llama-server.log` tail (`ACTION="status"`) or stops `llama-server` (`ACTION="stop"`).
 
-## Offline Tests
+*(Note: Cell 0 markdown still cites an earlier `~11.1 GiB VRAM` / `6 s load` figure; the measured 128k/4-slot values are in the table above.)*
+
+## Offline tests
 
 ```sh
 python3 -m py_compile infra/colab-qwen4/deploy_qwen4.py infra/colab-qwen4/test_deploy_qwen4.py

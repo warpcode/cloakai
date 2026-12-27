@@ -2,6 +2,9 @@
 
 **Issue:** [#15](https://github.com/warpcode/cloakai/issues/15) · **Epic:** [#11](https://github.com/warpcode/cloakai/issues/11)
 
+> [!NOTE]
+> Historical Phase 3 record. `scripts/dev.sh`, `infra/compose.yml`, and the long-lived `dev-agent` Compose stack described below were later removed in favor of direct stdio MCP containers (`cloakai mcp` / `docker run --rm -i <image> mcp`). The root `docker-compose.yml` today runs `cloakai-llama`, not `dev-agent`. See [README.md](../README.md).
+
 ---
 
 ## Verdict

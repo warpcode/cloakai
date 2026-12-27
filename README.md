@@ -1,398 +1,430 @@
 # cloakai
 
-Define an agent once, use it from many AI harnesses.
+`cloakai` has two complementary parts in one repository:
 
-`cloakai` compiles a single portable plugin into whatever configuration format each
-client wants — agy, opencode, Claude Code, VS Code, OpenHands — and later runs those
-agents inside isolated containers.
+1. **Portable AI agent plugins, compiler, CLI, and isolated containers** — define an agent plugin once under `plugins/`, compile it into per-client formats (`dist/` and `clients/`), and run it ephemerally or over MCP stdio in hardened containers (`bin/cloakai`, `cli/`, `agents/`).
+2. **Local and Colab LLM inference stacks** — tuned model serving for an AMD Ryzen 5 5600H / Radeon Vega 7 APU host and Google Colab:
+   - **`llama-server` (Vulkan) + LiteLLM proxy** (root `Dockerfile`, `docker-compose.yml`, `models.ini`, `infra/llama-server/`)
+   - **Janas-LLM CPU streaming container** (`infra/janas/`, launched by root `run.sh` with host thermal guard and monitored via `temps.sh`)
+   - **Google Colab Qwen4-35B-A3B self-healing runner** (`infra/colab-qwen4/`)
 
-## Why
+## Table of Contents
 
-Every harness invents its own configuration format. opencode wants `opencode.json` with an
-`mcp` key. agy wants `mcp_config.json` with `serverUrl`. VS Code wants a namespace directory
-read in place. Claude Code wants its manifest at `.claude-plugin/plugin.json`. Each is a
-different shape for the same agent, and keeping them in sync by hand does not survive
-contact with a real change.
+- [Why portable plugins](#why-portable-plugins)
+- [Quick start](#quick-start)
+- [The `cloakai` CLI](#the-cloakai-cli)
+- [Source plugins and compiler](#source-plugins-and-compiler)
+- [Container isolation and runtime](#container-isolation-and-runtime)
+- [Local and Colab inference stacks](#local-and-colab-inference-stacks)
+- [Scripts reference](#scripts-reference)
+- [Repository layout](#repository-layout)
+- [Testing and verification](#testing-and-verification)
+- [Documentation index](#documentation-index)
+- [Known code/config discrepancies](#known-codeconfig-discrepancies)
+- [Known debt](#known-debt)
 
-So: one source, four translation rules, no per-client special-casing in the source. Editing
-one file changes every target.
+## Why portable plugins
 
-## The `cloakai` CLI
+Every AI harness expects a different configuration shape: `opencode` reads `opencode.json` with an `mcp` key, Antigravity (`agy`) reads `mcp_config.json` with `serverUrl` (for remote entries) and its own `plugin.json` schema, VS Code and OpenHands read namespace directories alongside the root manifest, Claude Code expects `.claude-plugin/plugin.json`, and Gemini CLI reads `mcp_config.json`. Keeping those trees in sync by hand drifts immediately.
 
-Two shapes, and the difference is only which entrypoint they use.
-
-```bash
-cloakai agents                      # list what you can invoke
-cloakai prompt big-pickle "what is 1+1"   # one task, then destroyed
-cloakai agents dev "review this"    # the same thing, spelled out
-cloakai mcp dev                     # long-lived: stdio until stdin closes, then destroyed
-cloakai show dev                    # one agent's catalogue entry, as JSON
-cloakai status                      # list active agent containers
-cloakai doctor                      # is anything actually runnable
-```
-
-### big-pickle
-
-The free model, and the one agent that needs no credential at all:
-
-```bash
-cloakai prompt big-pickle "what is 1+1"
-```
-
-It runs `opencode run --model opencode/big-pickle` inside a container and needs no
-key, because `opencode.ai/zen` serves that model without authentication.
-
-Nothing needs to be running first. There is no proxy, no stack, and no managed
-network — the agent calls `opencode.ai/zen` directly, so it gets the default bridge.
-
-Isolation is per-container and that is the whole of it:
-
-| | |
-|---|---|
-| read-only root filesystem | nothing persists; writes go only to tmpfs |
-| all capabilities dropped | `CapEff=0` |
-| no Docker socket | an agent cannot start a sibling container |
-| no host mounts | a default invocation sees none of your files |
-| resource limits | cpus, memory, pids |
-
-**The network is not isolated.** Agents reach the internet, because their model
-lives there. There is no `internal`/`egress` split and no single container holding
-the only route out. An agent that declares `"network"` in its `agent.json` is
-attached to the network you name; none do today.
-
-### Two shapes
-
-`agents` is ephemeral. The docker run carries `--rm`, so destruction is not a
-cleanup step that can be forgotten — the container cannot outlive the command.
-
-`mcp` is long-lived but still disposable. It serves stdio until stdin closes and is
-destroyed then. Every caller spawns **its own** container, so two clients using the
-same agent are isolated from each other by having separate containers.
-
-There is deliberately no `cloakai serve` and no shared daemon. A CLI is
-per-invocation, so every shape it offers is ephemeral by construction; anything
-long-running would need something to hold it, and nothing here does that on
-purpose.
-
-The CLI holds no isolation policy. Every flag comes from `dist/agents.json`,
-generated from each agent's `agent.json`, so it cannot drift from what the plugin
-declared — and it never mounts a host directory, in either shape.
-
-```bash
-./scripts/compile.sh          # writes dist/agents.json
-PYTHONPATH=. python3 -m cli.main doctor
-```
+One source plugin under `plugins/<name>/` compiles deterministically into all target layouts using four translation rules (`compiler/cloakai_compiler/`), with no per-client branching in the source tree.
 
 ## Quick start
 
-```bash
-# one-time
-./scripts/build.sh            # compile, then build each agent image
+### Agent plugins and CLI
 
-# daily
-cloakai prompt big-pickle "what is 1+1"
-cloakai agents
-./scripts/test.sh             # compiler, CLI, isolation
+```bash
+# 1. Compile plugins/ -> dist/ and clients/ (no Docker required)
+./scripts/compile.sh
+
+# 2. Check for drift against committed dist/ and clients/
+PYTHONPATH=compiler python3 -m cloakai_compiler plugins/* --check
+
+# 3. Install into local clients (supports --dry-run, --only=<target>, PLUGIN=<name>)
+./scripts/install.sh --dry-run
+
+# 4. Build the dev agent image (compiles first)
+./scripts/build.sh
+
+# 5. Invoke the CLI (add bin/ to PATH or run via ./bin/cloakai)
+./bin/cloakai agents
+./bin/cloakai prompt big-pickle "what is 1+1"
+./bin/cloakai doctor
 ```
 
-There is no stack to start. Nothing needs to be running for any command here.
-
-## Using an image directly
-
-An image is the product. There is no gateway and nothing in an image refers to one,
-so every agent is usable with nothing else running:
+For `big-pickle`, build its image directly until `scripts/build.sh` supports selecting its Dockerfile (see [Known code/config discrepancies](#known-codeconfig-discrepancies)):
 
 ```bash
-# the dev agent, as an MCP server over stdio
+./scripts/compile.sh --quiet
+docker build -f agents/big-pickle.Dockerfile -t cloakai/big-pickle:latest .
+```
+
+### Inference stacks
+
+```bash
+# Option A: llama-server (Vulkan) + LiteLLM proxy on http://localhost:8080/v1
+RENDER_GID=$(stat -c %g /dev/dri/renderD128) docker compose up --build
+
+# Option B: Janas-LLM Qwen4-35B-A3B CPU streaming on http://127.0.0.1:8081/v1
+# (via root thermal guard wrapper; applies CPU boost/EPP/iGPU clock/timeout rails first)
+./run.sh -d
+./temps.sh
+
+# Option C: Janas-LLM directly without host sysfs changes
+docker compose -f infra/janas/docker-compose.yml up --build -d
+
+# Option D: Qwen4-35B-A3B on Google Colab (local ActivityProxy on 127.0.0.1:8082)
+python3 infra/colab-qwen4/deploy_qwen4.py --local-port 8082
+```
+
+## The `cloakai` CLI
+
+`bin/cloakai` is a thin symlink-safe wrapper that resolves the repository root, prepends it to `PYTHONPATH`, and executes `${CLOAKAI_PYTHON:-python3} -m cli.main "$@"`.
+
+```bash
+cloakai [--catalog PATH] <subcommand> [options]
+```
+
+| Subcommand | Alias | Flags / Arguments | Purpose |
+| --- | --- | --- | --- |
+| `agents` | — | `[name] [prompt...] [--timeout N] [--json] [--env VAR]` | Omit `name` to list agents (`--json` emits the catalogue map); provide `name` and prompt to run one ephemeral task (`--rm`) |
+| `prompt` | — | `<name> [prompt...] [--timeout N] [--env VAR]` | Short verb dispatching to the same ephemeral path as `cloakai agents <name> ...` |
+| `mcp` | — | `<name> [--env VAR]` | Long-lived but disposable MCP server over stdio (`os.execvpe("docker", ...)` replaces the Python process so stdin EOF destroys the container) |
+| `show` | — | `<name>` | Print one agent's entry from `dist/agents.json` as formatted JSON |
+| `status` | `ps` | — | List active containers labeled `cloakai.call=1` (`CONTAINER ID`, `AGENT`, `UPTIME`, `STATUS`) |
+| `doctor` | — | — | Verify catalogue JSON, `docker` on `PATH`, each agent's local image, and any declared Docker network |
+
+### CLI environment variables and defaults
+
+| Variable / Flag | Default | Notes |
+| --- | --- | --- |
+| `--catalog PATH` / `CLOAKAI_CATALOG` | `dist/agents.json` | `--catalog` takes precedence over `CLOAKAI_CATALOG` |
+| `CLOAKAI_PYTHON` | `python3` | Interpreter invoked by `bin/cloakai` |
+| `--timeout N` | `900` | Seconds before an ephemeral `agents` / `prompt` run times out (exit code `124`) |
+| `--env VAR` | *(none)* | Repeatable; validates `VAR` against `^[A-Za-z_][A-Za-z0-9_]*$` and passes `--env VAR` so secret values stay in the environment instead of process `argv` |
+
+### Two invocation shapes (no shared daemon)
+
+There is deliberately no `cloakai serve` and no shared gateway daemon:
+
+- **`agents` / `prompt` (ephemeral):** passes `--rm -i` and executes `run-cmd <agent entrypoints.run> "<prompt>"`. Container is removed on exit.
+- **`mcp` (disposable stdio):** passes `--rm -i` and executes `mcp`, serving MCP over stdio until stdin closes. Every client spawns its own isolated container.
+
+Every container carries labels `cloakai.call=1`, `cloakai.started=<epoch>`, and `cloakai.instance=<name>` for `cloakai status` and orphan reaping via `scripts/cloakai-reap.py`.
+
+The CLI holds no isolation policy: every flag comes from `dist/agents.json`, generated from each plugin's `agent.json`, and the CLI never mounts a host directory.
+
+## Source plugins and compiler
+
+### Bundled plugins
+
+| Plugin | Image | Upstream (`agent.json`) | Skills | MCP server key | Network |
+| --- | --- | --- | --- | --- | --- |
+| `plugins/dev/` | `cloakai/dev:latest` | `opencode` / `big-pickle` @ `https://opencode.ai/zen/v1` | `code-review`, `release-notes` | `agents` (`stdio` `docker run --rm -i cloakai/dev:latest mcp`) | `null` (default bridge) |
+| `plugins/big-pickle/` | `cloakai/big-pickle:latest` | `opencode` / `big-pickle` @ `https://opencode.ai/zen/v1` | *(none)* | `big-pickle` (`stdio` `docker run --rm -i cloakai/big-pickle:latest mcp`) | `null` (default bridge) |
+
+Both plugins currently declare `env: {}` and `network: null`, targeting the unauthenticated `opencode/big-pickle` model on `https://opencode.ai/zen/v1`. No host credential is required for `big-pickle`.
+
+For authenticated providers behind `docker-agent` or `opencode`, pass credentials via `--env VAR` (or `-e VAR` with `docker run`) rather than embedding them in files:
+
+| Container mode | Runtime | Credential variables (when using an OpenAI-compatible provider) |
+| --- | --- | --- |
+| `run-cmd` | `opencode` | `OPENAI_API_KEY` (and `OPENCODE_CONFIG_CONTENT` / `OPENCODE_API_KEY` as needed) |
+| `mcp` / `mcp-http` | `docker-agent` | `OPENAI_API_KEY` (`agent.yaml` declares `provider: openai`) |
+
+### The four compiler rules and six targets
+
+`compiler/cloakai_compiler/` (Python stdlib only) validates against the vendored schemas in `schemas/` (never fetched at runtime), copies Rule 1 outputs byte-for-byte, applies Rules 2–4 via `clients.py` and `strategies.py`, and also emits cloakai's own runtime artifacts (`dist/<plugin>/agent.yaml`, `dist/<plugin>/instructions.md`, and merged `dist/agents.json`):
+
+| Rule | Target ID (`clients.py`) | Kind / Strategy | Output path | Notes |
+| --- | --- | --- | --- | --- |
+| 1 | *(conformant root)* | copy | `dist/<plugin>/{plugin.json,mcp.json,skills/}` | Byte-identical to source |
+| 2 | `vscode` | `namespace` | `dist/<plugin>/com.github.copilot/` | Skills + agent markdown inside namespace |
+| 2 | `openhands` | `namespace` | `dist/<plugin>/dev.openhands/` | Skills + agent markdown inside namespace |
+| 3 | `antigravity` | `tree:antigravity` | `dist/<plugin>/google.antigravity/` | Closed 3-key `plugin.json`, `mcp_config.json` (`serverUrl` for remote), agent frontmatter mapped from `agent.json` |
+| 3 | `claude-code` | `tree:claude-code` | `dist/<plugin>/.claude-plugin/` | Manifest at `.claude-plugin/plugin.json` plus `.mcp.json` |
+| 4 | `opencode` | `config:opencode` | `clients/opencode.json` | Uses `mcp` key, `type: "local"` with `command` argv array for stdio (`type: "remote"` for HTTP, never `sse`), plus `agent` metadata |
+| 4 | `gemini-cli` | `config:gemini-cli` | `clients/mcp_config.json` | Same structure as `mcp.json`, rewriting remote `url` to `serverUrl` |
+
+Note: `clients/` holds a single file per config-only target (`clients/opencode.json`, `clients/mcp_config.json`), so when compiling multiple plugins (`plugins/big-pickle` then `plugins/dev`), the last compiled plugin wins in `clients/`.
+
+### Compiler CLI flags
+
+```bash
+PYTHONPATH=compiler python3 -m cloakai_compiler [PLUGIN ...] \
+  [--out dist] [--clients-out clients] [--keep] [--quiet] [--check]
+```
+
+- `--check` compiles into a temporary directory and reports any drift in `dist/` or `clients/` without modifying the working tree (exits `1` on drift).
+- `--keep` skips cleaning `--out` and `--clients-out` before writing.
+- Determinism is enforced by sorted iteration, stable key ordering, LF newlines, no timestamps, and no absolute host paths.
+- Validation (`validate.py`) fails loudly on invalid plugin names, `$schema` version mismatch between `plugin.json` and `mcp.json`, non-kebab-case or mismatched skill names, symlinks or `..` path traversal, reserved env keys (`PLUGIN_ROOT`, `PLUGIN_DATA`), headers in package `mcp.json`, malformed remote URLs (must be `http`/`https` with hostname, no fragment, no userinfo), and unsupported nested YAML frontmatter (flat scalars plus `>`/`|` block scalars are accepted).
+
+### Direct image usage (no gateway)
+
+An image speaks MCP over stdio directly with no background service required:
+
+```bash
 docker run --rm -i cloakai/dev:latest mcp
-```
-
-That is a complete MCP server on stdio — no port, no service, nothing to start
-first. Any MCP client can spawn it:
-
-```bash
 opencode mcp add cloakai -- docker run --rm -i cloakai/dev:latest mcp
-
-# agy needs -- because the args begin with -
 agy mcp add cloakai -- docker run --rm -i cloakai/dev:latest mcp
 ```
 
-`./scripts/compile.sh` writes these entries into `clients/opencode.json` and agy's
-`mcp_config.json` already, in each client's own shape.
-
-### The two runtimes, and two different credential variables
-
-| Mode | What runs | Credential |
-|---|---|---|
-| `run` | the `opencode` binary | `OPENAI_API_KEY` **and** `OPENCODE_CONFIG_CONTENT` |
-| `mcp` | docker-agent's own loop | `OPENAI_API_KEY` |
-
-`agent.yaml` declares `provider: openai`, so docker-agent reads the *OpenAI*
-variable. Setting `OPENCODE_CONFIG_CONTENT` in `mcp` mode does nothing and you get
-`HTTP 401: No api key passed in`.
-
-To keep the key out of files entirely, the `bash -c` idiom avoids writing it
-anywhere:
+For authenticated providers without writing keys to disk:
 
 ```bash
 bash -c 'export OPENAI_API_KEY="$(...)"; exec docker run -i --rm \
   -e OPENAI_API_KEY cloakai/dev:latest mcp'
 ```
 
-### Checking it still holds
+## Container isolation and runtime
 
-```bash
-./scripts/check-direct-use.sh    # the image, over stdio, with nothing else running
-```
-
-`scripts/test.sh` runs it. It caught nothing at first, and that is the point — the
-claim was verified by hand for several turns and by nothing automatic, which is
-how `mcp.json` came to point at a service that was never running while every
-test stayed green.
-
-`./scripts/compile.sh` and `./scripts/install.sh` need no Docker at all. A plugin is a
-directory, so you can install it and use the agent on your workstation with nothing else running.
-
-## Running an agent in a container
-
-`./scripts/run.sh` gives the agent your project directory and nothing else. Two things are worth
-knowing before you use it.
-
-**The container cannot reach the internet.** Not a policy — a topology. It sits on a Docker network
-created with `internal: true`, which has no route off the machine. So `curl`, `git clone` and
-`npm install` do not work inside it. That is the design: the model call goes through a proxy on the
-network, and everything else the agent might want becomes something you deploy as a *tool* rather
-than something it has ambiently. It is fully reversible — give a capability container a second
-network and it can reach out, with no architectural change (see [#19](https://github.com/warpcode/cloakai/issues/19)).
-
-**The container holds a scoped virtual key, never a provider credential.** The proxy issues
-per-key budgets, so a prompt injection cannot spend a real one. `scripts/isolation-tests.sh` test 8
-mints its own single-model, one-dollar key to prove it.
-
-### What is and is not isolated
-
-| | |
-|---|---|
-| **Isolated** | The host filesystem. The internet. Any provider credential. Sibling containers. **Your project files — by default.** |
-| **Available** | The proxy on `internal`. Nothing else, unless you opt in. |
-| **Not shared** | Nothing persists between runs. There is no writable volume by default, so there is nothing for two invocations to collide over. |
-
-### The workspace is opt-in
-
-`./scripts/run.sh` mounts **no host directory**. An isolated invocation cannot see your files at all,
-and two of them cannot interfere, because there is no shared path to interfere over.
-
-Most agents need no files. When one genuinely does — code review, for instance — opt in:
-
-```bash
-./scripts/run.sh --workspace . "review the diff on this branch"
-```
-
-That is a deliberate, visible choice, and it is where the guarantee stops. Two invocations that both
-opt into the same directory **will** share it, and will overwrite each other's files. Verified rather
-than assumed — `scripts/isolation-tests.sh` test 5c mounts a workspace deliberately and confirms the
-sharing appears, so test 5 is not passing for an unrelated reason.
-
-If you want an agent to work on your files, opt in explicitly with
-`--workspace`. Nothing mounts anything by default.
-
-## How this fits together
-
-```
-        your host
+```text
+                host
    ┌────────────────────────────────────────────────┐
-   │                                                │
-   │   cloakai agents / cloakai mcp                 │
+   │  cloakai agents / prompt / mcp                 │
    │        │                                       │
    │        ▼                                       │
-   │   ┌──────────────┐   docker run --rm           │
-   │   │ agent        │──────────────────────────┐  │
-   │   │ read-only fs │                          │  │
-   │   │ no caps      │   reaches the model      │  │
-   │   │ no socket    │──────────────────────────┘  │
-   │   │ no mounts    │                             │
-   │   └──────────────┘        container destroyed │
-   │                               when it exits   │
+   │  ┌──────────────┐   docker run --rm -i         │
+   │  │ agent        │──────────────────────────┐   │
+   │  │ --read-only  │                          │   │
+   │  │ 4 tmpfs      │   default bridge         │   │
+   │  │ cap-drop=ALL │   (unless agent.json     │   │
+   │  │ no-new-privs │    declares "network")   │   │
+   │  │ no socket    │──────────────────────────┘   │
+   │  │ no mounts    │      destroyed on exit       │
+   │  └──────────────┘                              │
    └────────────────────────────────────────────────┘
                             │
                             ▼
-                 opencode.ai/zen  (or any endpoint
-                                     the agent names)
+                 https://opencode.ai/zen/v1
+                 (or declared upstream)
 ```
 
-There is no proxy and no network split. An agent container reaches the endpoint its
-`agent.json` names, and is destroyed when it exits. The guarantees are all
-per-container: read-only root filesystem, no capabilities, no Docker socket, no host
-mounts, resource limits.
+`agents/isolation-flags` is the versioned flag file shared by `scripts/run.sh`, `scripts/isolation-tests.sh`, and checked against `plugins/*/io.github.warpcode.cloakai/agent.json` and `dist/agents.json` by `scripts/check-isolation-parity.sh`:
 
-**The network is the one thing that is not isolated.** A prompt injection can reach
-the internet, because the model is there. If that becomes a problem, an agent that
-declares `"network"` in its `agent.json` is attached to the network you name, and you
-create that network with `docker network create --internal ...`. Nothing in the code
-assumes a boundary that is not declared.
+| Control | Flag(s) | Status |
+| --- | --- | --- |
+| Read-only root filesystem | `--read-only` | Enforced |
+| Ephemeral scratch space | `--tmpfs /tmp`, `/root/.local`, `/root/.config`, `/root/.cache` | Enforced |
+| Capabilities dropped | `--cap-drop=ALL` (`CapEff=0`) | Enforced |
+| Privilege escalation blocked | `--security-opt no-new-privileges` | Enforced |
+| Resource limits | `--pids-limit=1024`, `--memory=4g`, `--cpus=2` | Enforced |
+| Docker socket | absent | Never mounted |
+| Host workspace | absent by default | Opt-in only (`scripts/run.sh --workspace PATH`) |
+| Network egress | **not isolated by default** | Default bridge unless `agent.json` sets `"network"` |
 
-### There is no gateway, and that is the design
+The former agent-facing gateway and managed `internal`/`egress` Compose proxy stack were removed (see historical measurements in [docs/gateway-verification.md](docs/gateway-verification.md) and [docs/phase-2.md](docs/phase-2.md)). Today, `scripts/run.sh` still checks for `CLOAKAI_NETWORK` (default `cloakai-internal`) and refuses to fall back to the default bridge if missing; `bin/cloakai` attaches `--network` only when `agent.json` declares one (neither `dev` nor `big-pickle` does today).
 
-A gateway was built and then removed. It worked — an MCP server that spawned a fresh container per
-call — but it turned out to be unnecessary, because an image already speaks MCP over stdio and any
-client can spawn it directly:
+### Agent image details
+
+See [agents/README.md](agents/README.md) for full details on `dev.Dockerfile`, `big-pickle.Dockerfile`, `cloakai-entrypoint.sh`, `cloakai-healthcheck.sh`, and `isolation-flags`.
+
+### What is not automatic
+
+- **No scheduler, queue, or concurrency cap.** Nothing limits how many agent containers run concurrently.
+- **`scripts/cloakai-reap.py`** provides age-based orphan reaping for `cloakai.call=1` containers (`--once`, `--interval`, `--max-lifetime`, `--dry-run`, `--json`, `--instance`, `--print-instance-id`) for abnormal exits (Ctrl-C, OOM, killed client). Normal CLI exits already pass `--rm`.
+
+## Local and Colab inference stacks
+
+Beyond the portable agent plugins, this repository hosts three inference deployments and host thermal tooling.
+
+### 1. `llama-server` (Vulkan) + LiteLLM native reasoning proxy
+
+- Files: [Dockerfile](Dockerfile), [docker-compose.yml](docker-compose.yml), [models.ini](models.ini), [infra/llama-server/entrypoint.sh](infra/llama-server/entrypoint.sh), [infra/llama-server/make_litellm_config.py](infra/llama-server/make_litellm_config.py)
+- Docs: [infra/llama-server/README.md](infra/llama-server/README.md)
+- Exposes LiteLLM on `8080:8080` (`http://localhost:8080/v1`, health `/health/liveliness`); `llama-server` router runs internally on `127.0.0.1:8081` (bound `0.0.0.0:8081` inside the container, `--no-webui`, `--models-max ${MODELS_MAX:-1}`).
+- Serves **15** backend sections from `models.ini` through role aliases (`chat`, `fim`, `code`, `code-fast`, `reason`, `reason-fast`, `utility`, `reason-low`, `vision`, `ocr`, `decision`, `embed`, `rerank`, `asr`, `asr-ab-test`) with native OpenAI `reasoning_effort` support (`none`/`low`/`medium`/`high` on reasoning seats; `low`/`high` on `code`). Multiple roles targeting the same backend (e.g. `reason-fast` and `utility` → `lfm3-1.7b`) share one resident model without swapping.
+- Passes `/dev/dri` (RADV APU Vulkan stabilisers: `radv_enable_unified_heap_on_apu=true`, `GGML_VK_FORCE_MAX_ALLOCATION_SIZE=3221225472`, `GGML_VK_MAX_NODES_PER_SUBMIT=1`), mounts `./models.ini:/app/models.ini:ro` and `${HOME}/.cache/llama.cpp:/models`. Default `LITELLM_MASTER_KEY` is `sk-cloak-local` (override for non-local exposure).
+
+### 2. Janas-LLM (`qwen4-35b-a3b` CPU streaming)
+
+- Files: [infra/janas/Dockerfile](infra/janas/Dockerfile), [infra/janas/docker-compose.yml](infra/janas/docker-compose.yml), [infra/janas/entrypoint.sh](infra/janas/entrypoint.sh), [infra/janas/seccomp-io-uring.json](infra/janas/seccomp-io-uring.json)
+- Docs: [infra/janas/README.md](infra/janas/README.md)
+- Runs [Janas-LLM](https://github.com/prabanta-dev/janas) `v2026.12.16` on `ubuntu:26.04` (Mesa `26.2.4`, `io_uring` enabled via custom seccomp profile) with CPU-only default (`JANAS_GPU=0`), `O_DIRECT` expert streaming from a host NVMe bind mount (`${HOME}/.local/share/janas/models:/models`), disk prompt caching (`${HOME}/.cache/janas:/cache`, `JANAS_KEEP_DISK_DAY=4`), and capped LRU expert cache (`JANAS_CACHE_GIB=3.0`, `JANAS_KV=k8v4`, `JANAS_CTX=32768`, `JANAS_MEM_LIMIT=8g`).
+- Bound to loopback `127.0.0.1:${JANAS_HOST_PORT:-8081}:8080` so it does not collide with `cloakai-llama` on `8080`.
+
+### 3. Host thermal guard (`run.sh`) and monitor (`temps.sh`)
+
+- **[run.sh](run.sh)** is a host-side wrapper for the AMD Ryzen 5 5600H / Radeon Vega 7 rig (requires `docker`, `/dev/dri`, and `sudo` for sysfs writes). It exports the Mesa/RADV Vulkan env vars (`radv_enable_unified_heap_on_apu=true`, `GGML_VK_FORCE_MAX_ALLOCATION_SIZE=3221225472`, `GGML_VK_MAX_NODES_PER_SUBMIT=1`), then applies five safeguards before starting `docker compose -f infra/janas/docker-compose.yml up --build "$@"` (`llama-modes` is currently commented out on line 167):
+  1. Disables CPU boost (`cpufreq/boost = 0`) to cap the 5600H at 3.3 GHz base clock.
+  2. Sets `amd-pstate-epp` `energy_performance_preference`, preferring `balance_performance` → `balance_power` → `power`.
+  3. Sets ACPI `platform_profile` to `balanced` (fallback: `asus-nb-wmi/throttle_thermal_policy = 0`).
+  4. Attempts to cap Vega 7 OverDrive `SCLK` via `pp_od_clk_voltage` (`manual` → `s 0 200` → `s 1 1500` → `c` → `auto`).
+  5. Raises `/sys/module/amdgpu/parameters/timeout_period` from `0` (~2s default) to `30`s so deep-KV compute-ring prefills do not trigger `device lost` resets.
+  - Exports `RENDER_GID` from `/dev/dri/renderD128` (fallback `107`).
+  - Note: `trap restore_settings EXIT` is currently commented out (line 88), so settings stay applied after exit unless restored manually or re-enabled.
+- **[temps.sh](temps.sh)** prints a one-line thermal snapshot from `/sys/class/hwmon/hwmon4/temp1_input` (CPU), `hwmon7/temp1_input` (GPU), `hwmon5/fan1_input` (fan RPM), and `asus-nb-wmi/throttle_thermal_policy` (`0`=Balanced, `1`=Performance, `2`=Silent).
+
+### 4. Google Colab Qwen4-35B-A3B runner
+
+- Files: [infra/colab-qwen4/deploy_qwen4.py](infra/colab-qwen4/deploy_qwen4.py), [infra/colab-qwen4/qwen4_colab.ipynb](infra/colab-qwen4/qwen4_colab.ipynb), [infra/colab-qwen4/test_deploy_qwen4.py](infra/colab-qwen4/test_deploy_qwen4.py)
+- Docs: [infra/colab-qwen4/README.md](infra/colab-qwen4/README.md)
+- Self-healing 6-rule keeper using `google-colab-cli` + OpenSSH port forwarding + a local `ActivityProxy` (default `--local-port 8080`; pass `--local-port 8082` to avoid colliding with `cloakai-llama`). Destroys the VM after `--idle-minutes` (default `60`) with no `POST` inference and wakes automatically on the next `POST`. Includes `/monitor` (`/_dashboard`), `/_status`, and `/metrics`.
+
+### Host port map summary
+
+| Stack | Default host bind | Internal port |
+| --- | --- | --- |
+| `cloakai-llama` (LiteLLM proxy) | `0.0.0.0:8080` | `8080` (`llama-server` router internal on `8081`) |
+| `cloakai-janas` (Janas-LLM) | `127.0.0.1:8081` | `8080` |
+| `deploy_qwen4.py` (Colab ActivityProxy) | `127.0.0.1:8080` *(example uses `8082`)* | remote Colab `18080` |
+
+## Scripts reference
+
+| Script | Purpose | Requires Docker / network |
+| --- | --- | --- |
+| `scripts/compile.sh` | Compile all `plugins/*` (or specified plugin dirs) into `dist/` and `clients/` | No |
+| `scripts/install.sh` | Install/print instructions for `antigravity`, `opencode`, `vscode`, `openhands`, `claude-code` (`--dry-run`, `--only=<target>`, `PLUGIN=<name>`) | No |
+| `scripts/build.sh` | Compile, then build `agents/dev.Dockerfile` (`IMAGE`, `PLUGIN`) | Yes |
+| `scripts/run.sh` | Run an agent image under `agents/isolation-flags` with opt-in `--workspace [PATH]` (or `CLOAKAI_PROJECT`), requiring `CLOAKAI_NETWORK` (default `cloakai-internal`) | Yes |
+| `scripts/test.sh` | Full test runner: live CLI e2e, direct-use probe, live `big-pickle` prompts, CLI & compiler unit tests, isolation parity, determinism, reaper, output conformance, live client checks, isolation suite, OpenHands conformance (`SKIP_ISOLATION=1`, `SKIP_CONFORMANCE=1`) | Yes (for live layers) |
+| `scripts/check-isolation-parity.sh` / `.py` | Compare `plugins/*/io.github.warpcode.cloakai/agent.json`, `dist/agents.json`, and `agents/isolation-flags` | No |
+| `scripts/check-direct-use.sh` | Run `tests.direct_use` inside `cloakai/probe:latest` (`tests/probe.Dockerfile`) to confirm stdio MCP without a gateway | Yes |
+| `scripts/isolation-tests.sh` | Run container isolation assertions (socket absence, egress, opt-in network/peer, default no-mount + control, read-only rootfs, `CapEff=0`, live model call, no baked creds, compose `mem_limit` OOM test) | Yes |
+| `scripts/conformance.sh` | Run pinned OpenHands (`infra/conformance/`, `openhands-ai==1.11.0`, `openhands-sdk==1.34.0`) strict skill loader against `dist/$PLUGIN` (`CLOAKAI_MCP_URL` optional for live HTTP `tools/list`) | Yes |
+| `scripts/cloakai-reap.py` | Age-based reaper for `cloakai.call=1` containers (`--once`, `--interval`, `--max-lifetime`, `--dry-run`, `--json`, `--instance`, `--print-instance-id`) | Yes (except `--print-instance-id`) |
+| `scripts/test_reaper.py` | Live integration tests for `scripts/cloakai-reap.py` (spares live/unlabelled/unknown-age, reaps hung, `--dry-run`, `--json`) | Yes |
+| `scripts/test_run_workspace.sh` | Regression test verifying `scripts/run.sh --workspace .` resolves relative paths against caller `$PWD` | No (ignores Docker failure) |
+| `scripts/measure_coldstart.py` | Benchmark `bash`, `docker run --rm`, `create`, `start`, warm pool, and `exec`; writes `docs/gateway-coldstart.json` | Yes |
+
+## Repository layout
+
+```text
+bin/cloakai                         CLI launcher symlink-safe wrapper (adds repo root to PYTHONPATH)
+cli/                                `cloakai` CLI (agents | prompt | mcp | show | status/ps | doctor)
+├── main.py                         argparse entrypoint & subcommands
+├── registry.py                     catalogue loader, env substitution, docker argv builder, probes
+└── tests/test_cli.py               47 offline unit tests
+
+plugins/                            SOURCE plugins — edit here
+├── dev/                            code-review & release-notes skills, cloakai/dev:latest
+└── big-pickle/                     free model assistant, cloakai/big-pickle:latest
+
+compiler/cloakai_compiler/          deterministic Python compiler (stdlib only)
+├── __main__.py                     CLI (--out, --clients-out, --keep, --quiet, --check)
+├── clients.py                      6 target definitions (Rules 2–4)
+├── strategies.py                   tree:antigravity, tree:claude-code, config:opencode, config:gemini-cli
+├── context.py                      per-target emission context
+├── compile.py                      Rule 1, Rule 2, runtime agent.yaml/instructions.md, dist/agents.json
+├── validate.py                     strict manifest, MCP, URL, frontmatter, and path-traversal checks
+└── tests/test_compiler.py          77 offline unit tests
+
+agents/                             agent container images, entrypoint, healthcheck, isolation flags
+├── dev.Dockerfile
+├── big-pickle.Dockerfile
+├── cloakai-entrypoint.sh           run-cmd | mcp | mcp-http | shell
+├── cloakai-healthcheck.sh          HTTP MCP initialize probe
+├── isolation-flags                 canonical isolation flag list
+└── README.md
+
+schemas/                            5 vendored JSON Schemas (never fetched at runtime)
+dist/                               GENERATED plugin trees + agents.json (committed; see #16)
+clients/                            GENERATED opencode.json and mcp_config.json (committed)
+scripts/                            compile, install, build, run, test, parity, reaper, conformance
+tests/                              live Docker/MCP probe tests (cli_end_to_end.py, direct_use.py, probe.Dockerfile)
+
+Dockerfile                          llama-server (Vulkan) + LiteLLM image
+docker-compose.yml                  cloakai-llama stack (:8080)
+models.ini                          global [*] defaults + 15 backend model definitions
+run.sh                              host thermal guard + Janas-LLM Compose launcher
+temps.sh                            Ryzen/Vega/Asus hwmon thermal reader
+
+infra/
+├── llama-server/                   entrypoint.sh, make_litellm_config.py, README.md
+├── janas/                          Dockerfile, docker-compose.yml, entrypoint.sh, seccomp-io-uring.json, README.md
+├── colab-qwen4/                    deploy_qwen4.py, qwen4_colab.ipynb, test_deploy_qwen4.py (12 tests), README.md
+└── conformance/                    pinned OpenHands Dockerfile & check_openhands.py
+
+docs/
+├── verification/phase-0.md         Phase 0 empirical verification (+ probes/)
+├── phase-1.md .. phase-3.md        historical phase records
+├── gateway-verification.md         historical gateway measurements (+ gateway-coldstart.json)
+└── gateway-coldstart.json          raw cold-start benchmark data
+```
+
+## Testing and verification
+
+### Offline checks (no Docker, no GPU, no external network)
 
 ```bash
-docker run --rm -i cloakai/dev:latest mcp
+# Compiler unit tests (77 tests)
+PYTHONPATH=compiler python3 -m unittest discover -s compiler/tests -v
+
+# CLI unit tests (47 tests)
+python3 -m unittest discover -s cli/tests -t . -v
+
+# Colab Qwen4 keeper unit tests (12 tests)
+python3 -m unittest discover -s infra/colab-qwen4 -p "test_*.py" -v
+
+# Isolation flag parity (agent.json <-> agents/isolation-flags <-> dist/agents.json)
+./scripts/check-isolation-parity.sh
+
+# Drift check (verifies dist/ and clients/ match plugins/ without modifying them)
+PYTHONPATH=compiler python3 -m cloakai_compiler plugins/* --check
+
+# Colab script syntax check
+python3 -m py_compile infra/colab-qwen4/deploy_qwen4.py infra/colab-qwen4/test_deploy_qwen4.py
 ```
 
-That removes the reason the gateway existed: there is nothing left for it to mediate. Its measured
-[design work](docs/gateway-verification.md) is kept for the record — hop limits, two-listener
-provenance — but nothing in the system depends on any of it, and `docs/gateway-design.md` was
-deleted with the code.
+### Full suite (requires Docker, built images, and network for live checks)
 
-Isolation does not rest on the gateway either. It rests on the container flags in
-`agents/isolation-flags`: read-only rootfs, dropped capabilities, four tmpfs mounts, and no Docker
-socket, so an agent cannot start a sibling. An agent image has no way to reach another agent even
-if one wanted to.
+```bash
+./scripts/test.sh
+# Optional flags: SKIP_ISOLATION=1 SKIP_CONFORMANCE=1 IMAGE=cloakai/dev PLUGIN=dev
 
-### What is not automatic yet
-
-**No scheduler, no queue, no concurrency cap.** Nothing coordinates how many containers run at once.
-`scripts/cloakai-reap.py` exists to reap a per-call container that outlived its call, but nothing
-currently creates `cloakai.call=1` containers, so it has nothing to reap — it is orphaned machinery
-kept in case per-call spawning returns.
-
-What this phase does buy you: the isolation flags live in one versioned file instead of someone's
-shell history, every client gets its tools from a generated stdio entry, and both images are usable
-with no service running.
-
-### Verifying isolation parity
-
-`agents/isolation-flags` is the source of truth for `docker run`.
-`./scripts/check-isolation-parity.sh` verifies that the generated catalogue (`dist/agents.json`)
-and `agents/isolation-flags` agree, and `./scripts/isolation-tests.sh` (or `./scripts/test.sh`) runs the
-isolation test suite. Without that guard, a change to one could leave the spawned agent — the one
-a client actually runs — quietly less isolated than the one you tested.
-
-### The isolation flags live in one file
-
-`agents/isolation-flags` is read by both `scripts/run.sh` and `scripts/isolation-tests.sh`, so the
-container you run and the container that is tested cannot drift apart. Every flag in it is justified
-in a comment next to it. If you add one, add the reason — the set was derived by escalating one
-flag at a time, not guessed.
-
-## Layout
-
-```
-plugins/dev/                              SOURCE — edit this
-├── plugin.json                           manifest, per Agent Plugins 1.0.0
-├── mcp.json                              MCP servers
-├── skills/<name>/SKILL.md                identical in every target
-└── io.github.warpcode.cloakai/
-    └── agent.json                        the only file that changes when the runtime does
-
-compiler/cloakai_compiler/
-├── clients.py                            the per-client table
-├── strategies.py                         one per output shape, dispatched from the table
-├── compile.py                            the four rules
-├── validate.py                           every lint check; all fail loudly
-└── tests/                                76 tests
-
-agents/                                   the container
-├── dev.Dockerfile                        code review and release notes
-├── big-pickle.Dockerfile                 the free model, no credential
-├── cloakai-entrypoint.sh                 run-cmd | mcp | mcp-http | shell
-└── isolation-flags                       shared by run.sh AND the isolation tests
-
-cli/                                      the `cloakai` command
-├── registry.py                           catalogue, argv, lifecycle
-└── main.py                               agents | prompt | mcp | show | status | doctor
-
-infra/conformance/                        real-client conformance harness
-
-schemas/                                  vendored JSON Schemas, never fetched at load time
-dist/                                     GENERATED, committed (see #16 for moving it to CI)
-clients/                                  GENERATED config files
-docs/verification/phase-0.md              what was verified, and what disproved an assumption
-docs/phase-1.md .. phase-3.md             phase results, historical
+# Regression test for relative --workspace resolution (needs cloakai-internal network)
+./scripts/test_run_workspace.sh
 ```
 
-## The four rules
+Note on client coverage: OpenHands conformance runs headlessly in `infra/conformance/` (pinned `openhands-ai==1.11.0`, `openhands-sdk==1.34.0`). VS Code cannot be run headlessly because its chat plugin subsystem requires an authenticated Copilot session; it is covered by static bundle analysis in [docs/verification/phase-0.md](docs/verification/phase-0.md) Check 2.
 
-| # | Client shape | Action |
-|---|--------------|--------|
-| 1 | Agent Plugins conformant | `plugin.json`, `skills/`, `mcp.json` copied **byte-for-byte** |
-| 2 | Namespace + root manifest (VS Code, OpenHands) | Components generated in place inside their namespace |
-| 3 | Needs its own manifest (agy, Claude Code) | A complete, independently installable tree |
-| 4 | Config only (opencode, gemini-cli) | A few lines of MCP config |
+## Documentation index
 
-The branch between rules 2 and 3 is one question: does the client recognise a root
-`plugin.json` carrying the canonical `$schema`? Yes → rule 2. No → rule 3.
+- [agents/README.md](agents/README.md) — agent Dockerfiles, entrypoint modes, healthcheck, isolation flags, cleanup
+- [infra/llama-server/README.md](infra/llama-server/README.md) — `llama-server` Vulkan + LiteLLM proxy, `models.ini` catalog, reasoning effort, env vars
+- [infra/janas/README.md](infra/janas/README.md) — Janas-LLM container, model/memory tuning, `O_DIRECT`, benchmarks, GPU testing
+- [infra/colab-qwen4/README.md](infra/colab-qwen4/README.md) — Colab Qwen4-35B-A3B 6-rule keeper, `ActivityProxy`, dashboard, CLI flags, benchmarks
+- [docs/verification/phase-0.md](docs/verification/phase-0.md) — historical Phase 0 empirical checks (with [docs/verification/probes/](docs/verification/probes/))
+- [docs/phase-1.md](docs/phase-1.md), [docs/phase-2.md](docs/phase-2.md), [docs/phase-3.md](docs/phase-3.md) — historical phase records
+- [docs/gateway-verification.md](docs/gateway-verification.md) — historical gateway verification & cold-start measurements ([docs/gateway-coldstart.json](docs/gateway-coldstart.json))
 
-## Determinism
+## Known code/config discrepancies
 
-The compiler is deterministic by construction — sorted iteration, no timestamps, no absolute
-paths, stable key order. `scripts/test.sh` compiles twice and compares hashes, so a
-non-deterministic regression fails the build rather than producing an unreviewable diff.
+The following issues exist in source/config files as of this audit (not modified during docs-only work):
 
-## Linting is not optional
-
-Task 4 of [#13](https://github.com/warpcode/cloakai/issues/13) exists because VS Code
-**silently skips** skills with an invalid name, and because a `mcp.json` whose `$schema`
-version drifts from `plugin.json` loads skills with no tools and no error. The compiler exits
-non-zero on all of it. A plugin that refuses to build is better than one that half-works.
-
-## Status
-
-Phases 0–3 are done, and the gateway planned for the end of it was built and then removed once it
-turned out to be unnecessary — every client spawns the container over stdio instead. What works
-now:
-
-- The `cloakai/dev` agent image, usable with nothing else running.
-- Generated stdio entries for opencode, agy, Claude Code, VS Code and OpenHands, in each client's
-  own shape.
-- Isolation asserted by `scripts/isolation-tests.sh`, including that a default invocation mounts no
-  working directory at all.
-- A model proxy that is the only container able to reach the internet.
-
-Not done: concurrency limiting.
-
-`./scripts/test.sh` runs three layers: compiler correctness and determinism (fast, no Docker),
-container isolation (needs the image and the network), and **client conformance** — a real,
-pinned OpenHands loading the generated skills and calling `tools/list` against the running agent.
-
-That third layer matters more than its size suggests. Every other check tests our output against our
-own expectations, which cannot catch "the client silently dropped it" — the exact failure the whole
-compiler exists to prevent. It is a skip, never a silent pass, when Docker or the network is absent.
-
-**VS Code is the one client not covered.** A containerised test is possible in principle
-(code-server ships the agent-plugins system) but its workbench is lazy-loaded and the chat subsystem
-needs an authenticated Copilot session — the blocker is a signed-in session, not an install. It is
-covered instead by static analysis of the shipped workbench bundle; see
-[docs/verification/phase-0.md](docs/verification/phase-0.md) Check 2.
+1. **`decision` alias backend mismatch:** `models.ini` and commit `c5f26b0` state the `decision` role was swapped to `[d1-2b]`, but `infra/llama-server/make_litellm_config.py` line 138 still maps `"decision"` to `"backend": "kev-4b"` (`hosted_vllm/kev-4b`), leaving `[d1-2b]` exposed only via unmapped passthrough as `openai/d1-2b`.
+2. **Router port comment drift:** `infra/llama-server/entrypoint.sh` runs `llama-server` on internal port `8081`, while a comment in root `Dockerfile` references `8082` (and root `Dockerfile` / `docker-compose.yml` comments still describe the older six-rung `-fast/-low/-medium/-high/-vhigh/-max` alias ladder).
+3. **`run.sh` thermal restore disabled:** `trap restore_settings EXIT` is commented out at `run.sh:88`, so sysfs changes persist after exit; `run.sh:169` launches `infra/janas/docker-compose.yml` while `llama-modes` is commented out at `run.sh:167`.
+4. **`infra/janas/Dockerfile` header comments:** lines 6 and 12 still mention `--cache 1.5` and `qwen4-35b-a3b-iq1m`, while `ENV`, `entrypoint.sh`, and `docker-compose.yml` default to `qwen4-35b-a3b` and `3.0` GiB.
+5. **`scripts/run.sh` entrypoint mode mismatch:** line 148 invokes `$IMAGE run "$@"`, whereas `agents/cloakai-entrypoint.sh` dispatches `{run-cmd|mcp|mcp-http|shell}` (so `run` prints usage and exits `2`). `scripts/run.sh` also still requires `CLOAKAI_NETWORK` (default `cloakai-internal`).
+6. **`agents/cloakai-entrypoint.sh` hardcoded `-a dev`:** lines 40 and 52 hardcode `-a dev` for `mcp` and `mcp-http`, which conflicts with `plugins/big-pickle/io.github.warpcode.cloakai/agent.json` (`-a big-pickle`).
+7. **`scripts/build.sh` hardcoded Dockerfile:** line 21 always builds `agents/dev.Dockerfile`, even when `PLUGIN=big-pickle`.
+8. **`scripts/install.sh` omits `gemini-cli`:** `--help` reads all 6 target IDs from `clients.py`, but there is no `if wants gemini-cli;` block to print/install `clients/mcp_config.json`.
+9. **`tests/direct_use.py`:** imports `sys` twice, omits `import subprocess` (referenced in `_cleanup()`), and never calls `_cleanup()`.
+10. **`scripts/isolation-tests.sh`:** line 158 uses `os.environ` without importing `os` (silenced to `""` by `2>/dev/null`), and line 45 appends `--network $NETWORK` inside the `while` loop once per non-comment line in `agents/isolation-flags` rather than once.
+11. **`scripts/measure_coldstart.py`:** line 47 checks for a `NETWORK_PLACEHOLDER` token that is no longer present in `agents/isolation-flags`.
+12. **`clients/` multi-plugin overwrite:** compiling both `plugins/big-pickle` and `plugins/dev` writes the same `clients/opencode.json` and `clients/mcp_config.json` paths, so the last plugin (`dev`) overwrites earlier entries.
+13. **`infra/colab-qwen4/qwen4_colab.ipynb`:** Cell 0 markdown cites `~11.1 GiB VRAM` and `6 s load` (earlier measurement), whereas `infra/colab-qwen4/README.md` records `12.8–12.9 / 15.0 GiB` VRAM and `5.4 s` load for `iq2-xxs` with 128k unified KV and 4 slots.
 
 ## Known debt
 
-### Move dist/ from committed to CI-generated (#16)
+### Move `dist/` from committed to CI-generated (#16)
 
-`dist/` — the generated per-client plugin trees — is deliberately committed to git in this
-phase so that a clone is immediately installable with no build step:
+`dist/` (and `clients/`) are deliberately committed so a fresh clone is immediately installable with no build step:
 
 ```bash
 git clone https://github.com/warpcode/cloakai
-agy plugin install ./dist/dev/google.antigravity    # works straight away
+agy plugin install ./dist/dev/google.antigravity
 ```
 
-This matches how the ecosystems we target actually work. VS Code's `chat.pluginLocations` takes a
-local directory; OpenHands installs from a local path; agy has `agy plugin install /path/to/plugin`.
-Making contributors run a compiler before they can try the plugin is an adoption tax.
-The cost is generated files appearing in diffs, potential drift if the compiler is not run,
-and duplicated per-client frontmatter.
+This matches local-directory install flows for VS Code (`chat.pluginLocations`), OpenHands, and `agy`, at the cost of generated diffs and potential drift if `scripts/compile.sh` is skipped. See `.gitignore` for the `!dist/` negation rule.
 
 **Exit conditions to move generation to CI:**
-- The compiler has unit tests covering all four rules, including lint rules from Phase 1 Task 4.
-- The agy frontmatter schema is confirmed and vendored (Phase 0 Check 5) — until then, committing
-  the generated tree preserves diagnostic value.
-- A CI job publishes generated trees somewhere a client can fetch (release asset, container image, or git branch).
-- Install instructions work against the published artefact rather than the working tree.
-
-Until then, `scripts/compile.sh` is run and committed manually.
+- Compiler unit tests cover all four rules and lint checks (currently 77 tests pass).
+- The `agy` frontmatter schema is confirmed and vendored (currently transcribed in `schemas/antigravity-agent-frontmatter.json`).
+- A CI job publishes generated plugin trees to a fetchable artifact (release asset, container image, or branch).
+- Install instructions target the published artifact rather than the working tree.
 
 Issues: [#11 epic](https://github.com/warpcode/cloakai/issues/11) ·
 [#12 Phase 0](https://github.com/warpcode/cloakai/issues/12) ·
