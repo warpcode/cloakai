@@ -60,6 +60,8 @@ Determine single-line vs. multiline commit messages from the change shape:
 ## Hard Constraints
 
 - NEVER run `git commit` without explicit user approval.
+- NEVER add a co-author, `Signed-off-by`, or other attribution trailer on behalf of the LLM unless the user explicitly requests it.
+- Generate commit messages and trailers yourself without automatically appending an AI/LLM co-author reference.
 - Generate the message from the actual staged diff (`git diff --staged`), never from assumptions.
 - Subject length MUST be under 50 characters.
 - Body line length MUST be under 72 characters when included, and MUST NOT restate the subject.

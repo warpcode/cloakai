@@ -118,6 +118,7 @@ Additional rules:
 - Always warn before suggesting destructive commands such as `git rebase
   --force-rebase` or `git clean -f`.
 - NEVER run `git commit` without explicit user permission.
+- NEVER add an LLM or AI co-author trailer unless the user explicitly requests it.
 - NEVER rebase or force-push shared/public branches.
 - Prefer `git push --force-with-lease` over `git push --force`.
 - Select the parent base branch according to the active branching strategy
