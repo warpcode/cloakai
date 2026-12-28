@@ -25,7 +25,7 @@ Rule files placed under `.github/instructions/` (subdirectories supported) must 
 ---
 applyTo: "**/*.php,app/**/*.php"
 description: "PHP MCP server development standards using the official SDK."
-excludeAgent: "cloud-agent" # optional: code-review | cloud-agent
+excludeAgent: "coding-agent" # optional: code-review | coding-agent
 ---
 
 # PHP Guidelines
@@ -39,7 +39,7 @@ excludeAgent: "cloud-agent" # optional: code-review | cloud-agent
 |---|---|---|
 | `applyTo` | string / list | **Required for path scoping**. Comma-separated glob string or YAML list matching target files. |
 | `description` | string | Summary of the instruction set. Displayed in VS Code's Agent Customizations editor and used for instruction discovery. |
-| `excludeAgent` | string | Optional. Gating flag to prevent execution by specific agents (e.g. `code-review`, `cloud-agent`). |
+| `excludeAgent` | string | Optional. Gating flag to prevent execution by specific agents (e.g. `code-review`, `coding-agent`). |
 
 ---
 

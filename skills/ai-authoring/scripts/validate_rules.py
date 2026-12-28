@@ -170,7 +170,7 @@ def _check_copilot_rules(file_path, meta, add):
                 add("copilot-apply-to", "FAIL", "'applyTo' must be a string or list of glob patterns")
 
         if "excludeAgent" in meta:
-            if meta["excludeAgent"] in ("code-review", "cloud-agent"):
+            if meta["excludeAgent"] in ("code-review", "coding-agent"):
                 add("copilot-exclude-agent", "PASS")
             else:
                 add("copilot-exclude-agent", "WARN", f"unrecognized excludeAgent {meta['excludeAgent']!r}")

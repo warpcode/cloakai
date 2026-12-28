@@ -20,11 +20,11 @@ Rules provide **persistent always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), pa
 
 | Universal Field | Copilot / VS Code | Cursor (`.mdc`) | Antigravity (`.md`) | Claude Code (`.md`) |
 |---|---|---|---|---|
-| **Globs / Patterns** | `applyTo: "src/api/**/*.ts"` | `globs: "src/api/**/*.ts"` | `globs: ["src/api/**/*.ts"]` | `paths: ["src/api/**/*.ts"]` |
+| **Globs / Patterns** | `applyTo: "src/api/**/*.ts"` | `globs: "src/api/**/*.ts"` | `globs: "src/api/**/*.ts"` | `paths: ["src/api/**/*.ts"]` |
 | **Always Active** | `applyTo: "**"` (or root file) | `alwaysApply: true` | `trigger: always_on` | *(omit `paths` key)* |
 | **Model / Intelligent** | `description: "..."` | `description: "..."` + `alwaysApply: false` | `trigger: model_decision` + `description: "..."` | *(use skill or root CLAUDE.md)* |
 | **Manual / @mention** | In UI attach menu | `@rule-name` in chat | `trigger: manual` | *(reference file path)* |
-| **Agent Exclusions** | `excludeAgent: "cloud-agent"` | — | — | — |
+| **Agent Exclusions** | `excludeAgent: "coding-agent"` | — | — | — |
 
 ## Platform Reference Guides
 

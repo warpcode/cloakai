@@ -25,7 +25,7 @@ Modular rule files use YAML frontmatter enclosed by `---` lines at the top of th
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `trigger` (or `activation`) | string | `always_on` | Activation mode: `always_on`, `glob`, `model_decision`, or `manual`. |
-| `globs` (or `glob_pattern`) | string / list | `[]` | Glob pattern(s) triggering the rule when matching files are edited/read. Required when `trigger: glob`. |
+| `globs` (or `glob_pattern`) | string | `""` | Comma-separated glob pattern(s) triggering the rule when matching files are edited/read. Required when `trigger: glob`. |
 | `description` | string | `""` | Short summary of rule intent. Required for `model_decision` so the model can evaluate relevance before loading. |
 
 ### Activation Modes
@@ -35,7 +35,7 @@ Modular rule files use YAML frontmatter enclosed by `---` lines at the top of th
    - Use only for universal guardrails and high-priority constraints.
 2. **`glob`**:
    - Injected automatically when the files being inspected, edited, or discussed match the glob pattern.
-   - Example: `globs: ["**/*.ts", "**/*.tsx"]`.
+   - Example: `globs: "**/*.ts, **/*.tsx"`.
 3. **`model_decision`**:
    - Progressive disclosure mode: only the `description` is initially exposed to the agent.
    - The agent reads the full rule body into context only when its task requires it.
@@ -49,7 +49,7 @@ Modular rule files use YAML frontmatter enclosed by `---` lines at the top of th
 ```markdown
 ---
 trigger: glob
-globs: ["src/api/**/*.ts", "src/routes/**/*.ts"]
+globs: "src/api/**/*.ts, src/routes/**/*.ts"
 description: "API design and error response standards"
 ---
 
