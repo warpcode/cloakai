@@ -57,10 +57,11 @@ create_worktree() {
   if [[ -z "${target_dir}" ]]; then
     local slug
     slug="$(echo "${branch}" | tr '/' '-' | tr -cd '[:alnum:]-_')"
-    target_dir="/tmp/wt-${slug}-$$"
-  fi
-
-  if [[ -d "${target_dir}" ]]; then
+    target_dir="$(mktemp -d "${TMPDIR:-/tmp}/wt-${slug}.XXXXXX")"
+  elif [[ -L "${target_dir}" ]]; then
+    err "Refusing to use symlink target directory: ${target_dir}"
+    exit 1
+  elif [[ -d "${target_dir}" ]]; then
     err "Target directory already exists: ${target_dir}"
     exit 1
   fi
@@ -244,6 +245,10 @@ main() {
 
   # ── Remove a worktree (explicit) ────────────────────────────────────
   if [[ "${action}" == "--remove" && -n "${target}" ]]; then
+    if [[ -L "${target}" ]]; then
+      err "Refusing to remove symlink path: ${target}"
+      exit 1
+    fi
     echo "## Remove worktree: ${target}"
     echo ""
     local rm_exit=0

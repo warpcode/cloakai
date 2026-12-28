@@ -1,11 +1,30 @@
 import base64
 import json
 from urllib.error import HTTPError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.parse import urlsplit
 from .utils import err
 
 JIRA_API_VERSION = "3"
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1"}
+
+
+class _NoAuthRedirectHandler(HTTPRedirectHandler):
+    """Strip Authorization headers on redirects and block HTTPS downgrades."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        src = urlsplit(req.full_url)
+        dst = urlsplit(newurl)
+        if src.scheme == "https" and dst.scheme != "https":
+            raise JiraAPIError("Error: Refusing HTTPS downgrade redirect.")
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            new_req.remove_header("Authorization")
+            new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
+
+
+urlopen = build_opener(_NoAuthRedirectHandler()).open
 
 
 class JiraAPIError(RuntimeError):
@@ -13,6 +32,13 @@ class JiraAPIError(RuntimeError):
 
 class JiraClient:
     def __init__(self, url, user, token, verbose=False):
+        parsed = urlsplit(url)
+        if parsed.scheme != "https" and not (
+            parsed.scheme == "http" and parsed.hostname in _LOOPBACK_HOSTS
+        ):
+            raise JiraAPIError(
+                "Error: Jira URL must use https:// (http:// is only allowed for loopback hosts)."
+            )
         self.url = url.rstrip("/")
         self.user = user
         self.token = token

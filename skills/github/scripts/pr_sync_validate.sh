@@ -78,6 +78,7 @@ if [ "$CONTINUE" = 0 ]; then
     echo "[dry-run] git -C $WT -c core.editor=true merge --no-edit origin/$BASE"
   fi
 else
+  [ ! -L "$WT" ] || { echo "error: $WT is a symlink; refusing to continue" >&2; exit 1; }
   [ -d "$WT" ] || { echo "error: worktree $WT not found" >&2; exit 1; }
   if [ "$DRY" = 0 ]; then
     if [ -n "$(git -C "$WT" diff --name-only --diff-filter=U)" ]; then
@@ -96,9 +97,11 @@ fi
 
 if [ "$DO_VALIDATE" = 1 ]; then
   echo "Validating: $VALIDATE (in $WT)"
+  read -r -a validate_cmd <<<"$VALIDATE"
+  [ "${#validate_cmd[@]}" -gt 0 ] || { echo "error: --validate command is empty" >&2; exit 1; }
   if [ "$DRY" = 1 ]; then
-    echo "[dry-run] (cd $WT && $VALIDATE)"
-  elif ! (cd "$WT" && bash -c "$VALIDATE"); then
+    echo "[dry-run] (cd $WT && ${validate_cmd[*]})"
+  elif ! (cd "$WT" && "${validate_cmd[@]}"); then
     echo "error: validation failed in $WT (left in place)" >&2
     exit 3
   fi

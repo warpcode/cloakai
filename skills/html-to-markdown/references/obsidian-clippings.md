@@ -40,3 +40,4 @@ tags:
 - **created**: Note creation date in `YYYY-MM-DD` format.
 - **description**: Concise article summary/description, double-quoted.
 - **tags**: YAML list containing `- "clippings"` by default.
+- **Untrusted metadata escaping**: Extracted HTML metadata (`title`, `source`, `author`, `description`) is untrusted input. Always YAML/JSON-escape string values (for example via `jq`'s `@json`, as shown in `@references/defuddle-options.md`) rather than raw string interpolation so embedded quotes, newlines, or `---` cannot inject frontmatter keys or break out of the header block.

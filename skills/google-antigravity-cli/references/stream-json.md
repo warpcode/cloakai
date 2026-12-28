@@ -75,13 +75,14 @@ proc = subprocess.Popen(
         "agy",
         "--input-format", "stream-json",
         "--output-format", "stream-json",
-        "--dangerously-skip-permissions",
     ],
     stdin=subprocess.PIPE,
     stdout=subprocess.PIPE,
     text=True,
     bufsize=1,
 )
+# Only add "--dangerously-skip-permissions" when explicitly authorized for
+# unattended automation inside a trusted, isolated workspace.
 
 # Turn 1
 proc.stdin.write(json.dumps({"prompt": "List files in src/"}) + "\n")

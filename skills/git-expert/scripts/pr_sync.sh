@@ -17,7 +17,8 @@ Arguments:
 Options:
   -R, --repo <owner/repo>   Target repository (e.g. warpcode/dotfiles)
   --base <ref>              Base branch to merge into PR branch (default: auto-detected repository default branch)
-  --continue                Resume after resolving merge conflicts: runs tests, pushes, and removes worktree
+  --continue                Resume after resolving merge conflicts: pushes and removes worktree (runs ./validate.sh only with --run-validate)
+  --run-validate            Run the worktree's ./validate.sh script (opt-in; only enable for trusted branches)
   --abort                   Abort in-progress merge conflict and remove worktree
   -h, --help                Show this help message
 EOF
@@ -52,6 +53,7 @@ REPO=""
 BASE_REF=""
 CONTINUE=0
 ABORT=0
+RUN_VALIDATE=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -65,6 +67,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --continue)
       CONTINUE=1
+      shift
+      ;;
+    --run-validate)
+      RUN_VALIDATE=1
       shift
       ;;
     --abort)
@@ -98,8 +104,16 @@ else
   BRANCH="$TARGET"
 fi
 
-SAFE_NAME="$(echo "$BRANCH" | tr '/' '-')"
+SAFE_NAME="$(echo "$BRANCH" | tr '/' '-' | tr -cd '[:alnum:]-_')"
+if [[ -z "$SAFE_NAME" ]]; then
+  echo "Error: Could not derive a safe worktree name from branch '$BRANCH'." >&2
+  exit 1
+fi
 WT_PATH="/tmp/wt-${SAFE_NAME}"
+if [[ -L "$WT_PATH" ]]; then
+  echo "Error: Refusing to operate on symlink worktree path $WT_PATH." >&2
+  exit 1
+fi
 
 if [[ $ABORT -eq 1 ]]; then
   if [[ -d "$WT_PATH" ]]; then
@@ -132,8 +146,10 @@ if [[ $CONTINUE -eq 1 ]]; then
   git -C "$WT_PATH" commit --no-edit || true
 
   echo "Running validation suite in worktree..."
-  if [[ -f "$WT_PATH/validate.sh" ]]; then
+  if [[ $RUN_VALIDATE -eq 1 && -f "$WT_PATH/validate.sh" ]]; then
     bash "$SCRIPT_DIR/wt_test.sh" "$WT_PATH" ./validate.sh
+  elif [[ -f "$WT_PATH/validate.sh" ]]; then
+    echo "Skipping validate.sh (pass --run-validate only for trusted branches)."
   else
     echo "No validate.sh found; running basic git status check."
   fi
@@ -166,8 +182,10 @@ bash "$SCRIPT_DIR/worktrees.sh" --create "$BRANCH" --base "origin/$BRANCH" --pat
 echo "Attempting to merge $BASE_REF into $BRANCH..."
 if git -C "$WT_PATH" merge "$BASE_REF" --no-edit; then
   echo "Merge succeeded cleanly. Running validation suite..."
-  if [[ -f "$WT_PATH/validate.sh" ]]; then
+  if [[ $RUN_VALIDATE -eq 1 && -f "$WT_PATH/validate.sh" ]]; then
     bash "$SCRIPT_DIR/wt_test.sh" "$WT_PATH" ./validate.sh
+  elif [[ -f "$WT_PATH/validate.sh" ]]; then
+    echo "Skipping validate.sh (pass --run-validate only for trusted branches)."
   fi
 
   echo "Pushing $BRANCH to origin..."
@@ -183,8 +201,8 @@ else
   git -C "$WT_PATH" diff --name-only --diff-filter=U | sed 's/^/  - /'
   echo ""
   echo "Resolve conflicts in $WT_PATH, stage files with 'git add', then run:"
-  echo "  bash $0 $TARGET --continue"
+  echo "  bash \"$0\" \"$TARGET\" --continue"
   echo "Or to cancel:"
-  echo "  bash $0 $TARGET --abort"
+  echo "  bash \"$0\" \"$TARGET\" --abort"
   exit 1
 fi

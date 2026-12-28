@@ -27,19 +27,20 @@ agy mcp add fs npx -y @modelcontextprotocol/server-filesystem /path/to/work
 # Python / uvx server
 agy mcp add context-mcp uvx run context-server
 
-# Passing environment variables (-e or --env)
-agy mcp add --env GITHUB_TOKEN=ghp_secret gh npx -y @modelcontextprotocol/server-github
-
-# Using -- before command when args begin with '-'
-agy mcp add --env GITHUB_TOKEN=ghp_secret gh -- docker run -i ghcr.io/github/mcp
+# Authenticated stdio server: inject secrets via your runtime secret manager
+# rather than passing literal token values with --env on the command line.
+agy mcp add gh -- docker run -i ghcr.io/github/mcp
 ```
 
 ### Adding an HTTP / SSE MCP Server
 HTTP endpoints are detected automatically from `http://` or `https://` URLs:
 ```bash
-# HTTP server with authorization header
-agy mcp add --header "Authorization: Bearer <token>" context7 https://mcp.context7.com/mcp
+# Unauthenticated HTTP server
+agy mcp add context7 https://mcp.context7.com/mcp
 ```
+For authenticated HTTP/SSE servers, configure credentials through a secure
+secret mechanism supported by the environment; do not pass bearer tokens as
+command-line arguments.
 
 ### Enabling, Disabling, and Removing Servers
 ```bash

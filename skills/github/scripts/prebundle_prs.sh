@@ -24,6 +24,7 @@
 # or at least one bundle failed (see <out-root>/pr<N>.log).
 
 set -euo pipefail
+umask 077
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BUNDLE="$SCRIPT_DIR/pr_audit_bundle.sh"
@@ -53,6 +54,8 @@ if [[ "$ALL_OPEN" -eq 0 && -z "$PRS" ]]; then die "pass --prs LIST or --all-open
 [[ -f "$BUNDLE" ]] || die "missing $BUNDLE"
 
 mkdir -p "$OUT_ROOT"
+STATUS_DIR="$(mktemp -d "${TMPDIR:-/tmp}/prebundle-status.XXXXXX")"
+trap 'rm -rf "$STATUS_DIR"' EXIT
 
 # One call: head SHA for every open PR (used for the cache and for --all-open).
 declare -A HEAD_SHA=()
@@ -72,23 +75,27 @@ for n in "${PR_LIST[@]}"; do
 done
 
 bundle_one() {
-  local n="$1" sha="${HEAD_SHA[$1]:-}" dir="$OUT_ROOT/pr$1"
+  local n="$1" sha="${HEAD_SHA[$1]:-}" dir="$OUT_ROOT/pr$1" log_file="$OUT_ROOT/pr$1.log"
   if [[ "$FORCE" -eq 0 && -n "$sha" && -f "$dir/.head_sha" \
         && "$(cat "$dir/.head_sha")" == "$sha" ]]; then
-    echo "cached" >"$OUT_ROOT/.prebundle_status.$n"
+    echo "cached" >"$STATUS_DIR/status.$n"
     return 0
   fi
-  if bash "$BUNDLE" --repo "$REPO" --pr "$n" --out "$dir" >"$OUT_ROOT/pr$n.log" 2>&1; then
+  if [[ -L "$log_file" ]]; then
+    echo "FAILED" >"$STATUS_DIR/status.$n"
+    return 0
+  fi
+  if bash "$BUNDLE" --repo "$REPO" --pr "$n" --out "$dir" >"$log_file" 2>&1; then
     [[ -n "$sha" ]] && printf '%s\n' "$sha" >"$dir/.head_sha"
-    echo "ok" >"$OUT_ROOT/.prebundle_status.$n"
+    echo "ok" >"$STATUS_DIR/status.$n"
   else
-    echo "FAILED" >"$OUT_ROOT/.prebundle_status.$n"
+    echo "FAILED" >"$STATUS_DIR/status.$n"
   fi
 }
 
 running=0
 for n in "${PR_LIST[@]}"; do
-  rm -f "$OUT_ROOT/.prebundle_status.$n"
+  rm -f "$STATUS_DIR/status.$n"
   bundle_one "$n" &
   running=$((running + 1))
   if [[ "$running" -ge "$JOBS" ]]; then
@@ -100,9 +107,8 @@ wait || true
 
 failed=0
 for n in $(printf '%s\n' "${PR_LIST[@]}" | sort -n); do
-  status="$(cat "$OUT_ROOT/.prebundle_status.$n" 2>/dev/null || echo FAILED)"
+  status="$(cat "$STATUS_DIR/status.$n" 2>/dev/null || echo FAILED)"
   [[ "$status" == "FAILED" ]] && failed=1
   printf '#%s\t%s\t%s\n' "$n" "$status" "$OUT_ROOT/pr$n"
-  rm -f "$OUT_ROOT/.prebundle_status.$n"
 done
 exit "$failed"

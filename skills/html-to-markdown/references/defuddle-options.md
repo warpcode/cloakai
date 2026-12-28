@@ -181,7 +181,7 @@ curl -s -A "Mozilla/5.0" \
 # clip_page.sh — fetch URL, extract markdown, prepend YAML frontmatter
 
 url="${1:?Usage: clip_page.sh <url>}"
-out_dir="${2:-~/notes/web-clips}"
+out_dir="${2:-$HOME/notes/web-clips}"
 
 # Get JSON with all metadata (-j flag outputs JSON)
 json=$(npx defuddle parse "$url" -j)

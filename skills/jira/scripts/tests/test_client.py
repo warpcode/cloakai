@@ -2,11 +2,12 @@ import io
 import unittest
 import sys
 import os
+from urllib.request import Request
 from unittest.mock import MagicMock, patch
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from jira.client import JiraAPIError, JiraClient, get_status_map
+from jira.client import JiraAPIError, JiraClient, _NoAuthRedirectHandler, get_status_map
 
 class DummyClient:
     def __init__(self, responses=None, raise_on=None):
@@ -144,6 +145,31 @@ class TestJiraClient(unittest.TestCase):
         self.assertNotIn("user:pass", stderr_text)
         self.assertNotIn("jira.example", stderr_text)
         self.assertNotIn("secret-tok", stderr_text)
+
+    def test_rejects_cleartext_http_for_non_loopback_host(self):
+        with self.assertRaises(JiraAPIError):
+            JiraClient("http://jira.example", "user", "token")
+
+    def test_allows_http_for_loopback_host(self):
+        client = JiraClient("http://127.0.0.1:8080", "user", "token")
+        self.assertEqual(client.url, "http://127.0.0.1:8080")
+
+    def test_redirect_handler_strips_auth_and_blocks_downgrade(self):
+        handler = _NoAuthRedirectHandler()
+        req = Request("https://jira.example/rest/api/3/myself", method="GET")
+        req.add_header("Authorization", "Basic secret")
+
+        redirected = handler.redirect_request(
+            req, None, 302, "Found", {}, "https://other.example/collect"
+        )
+        self.assertIsNotNone(redirected)
+        self.assertIsNone(redirected.get_header("Authorization"))
+        self.assertNotIn("Authorization", redirected.unredirected_hdrs)
+
+        with self.assertRaises(JiraAPIError):
+            handler.redirect_request(
+                req, None, 302, "Found", {}, "http://jira.example/rest/api/3/myself"
+            )
 
 if __name__ == "__main__":
     unittest.main()

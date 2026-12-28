@@ -105,7 +105,7 @@ agy --output-format json \
 agy --model "gemini-3.5-flash-low" --effort low \
     --output-format json \
     --json-schema '{"type":"object","properties":{"error_count":{"type":"integer"},"errors":{"type":"array","items":{"type":"string"}}},"required":["error_count","errors"]}' \
-    -p "Extract all critical errors from the following log: $(tail -n 100 /var/log/syslog)" \
+    -p "Extract all critical errors from the following log: $(tail -n 100 ./app.log)" \
     | jq '.structured_output'
 ```
 
