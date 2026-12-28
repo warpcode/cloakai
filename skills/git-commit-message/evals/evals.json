@@ -1,0 +1,88 @@
+{
+  "skill_name": "git-commit-message",
+  "triggers": [
+    {
+      "query": "Write a Conventional Commit message",
+      "should_trigger": true
+    },
+    {
+      "query": "Format this commit subject and body",
+      "should_trigger": true
+    },
+    {
+      "query": "Use hotfix instead of fix for a change on main",
+      "should_trigger": true
+    },
+    {
+      "query": "Add a Closes footer to this commit message",
+      "should_trigger": true
+    },
+    {
+      "query": "Check whether this commit subject is under 50 characters",
+      "should_trigger": true
+    },
+    {
+      "query": "Resolve a merge conflict",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Push this branch",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Create a GitHub pull request",
+      "should_trigger": false,
+      "expected_skill": "github"
+    },
+    {
+      "query": "Summarise this staged diff",
+      "should_trigger": false,
+      "expected_skill": "summariser"
+    },
+    {
+      "query": "Review this staged diff for security issues",
+      "should_trigger": false,
+      "expected_skill": "code-security-audit"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "single-line-feature-format",
+      "prompt": "Format a Conventional Commit message for adding OAuth login.",
+      "expected_output": "A compliant single-line feat(auth) or feat commit subject with imperative mood.",
+      "files": [],
+      "assertions": [
+        "Uses type(scope): subject format",
+        "Keeps the subject under 50 characters",
+        "Uses imperative mood"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "multiline-message-with-footer",
+      "prompt": "Format a multiline refactor message that closes issue 89.",
+      "expected_output": "A compliant multiline refactor message with a blank line and Closes #89.",
+      "files": [],
+      "assertions": [
+        "Uses a blank line between subject and body",
+        "Keeps body lines under 72 characters",
+        "Uses Closes #89 as the footer"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "hotfix-format",
+      "prompt": "Format a commit message for clearing a session token on logout timeout on main.",
+      "expected_output": "A hotfix commit subject in imperative mood with no trailing period.",
+      "files": [],
+      "assertions": [
+        "Uses hotfix instead of fix",
+        "Keeps the subject under 50 characters",
+        "Contains no trailing period or backticks"
+      ]
+    }
+  ]
+}

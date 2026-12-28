@@ -2,11 +2,11 @@
 name: git-expert
 description: >
   Expert local Git operations and domain knowledge centre: multi-strategy branching
-  (mainline, Git Flow, GitHub Flow, epic-tree/stacked), Conventional Commit standards,
-  worktrees and workspace isolation, rebase and merge conflict resolution, reflog
-  triage, and submodules. Use when executing local Git operations, authoring commits,
-  managing worktrees, or load FIRST for "fix my conflict", "rebase conflict",
-  "unmerged paths", "MERGING/REBASING state", "cherry-pick in progress" — run
+  (mainline, Git Flow, GitHub Flow, epic-tree/stacked), worktrees and workspace
+  isolation, rebase and merge conflict resolution, reflog triage, and submodules.
+  Use when executing local Git operations, authoring commits, pushing, managing worktrees, or
+  load FIRST for "fix my conflict", "rebase conflict", "unmerged paths",
+  "MERGING/REBASING state", "cherry-pick in progress" — run
   `scripts/merge_state.sh` before reading diffs.
 user-invocable: false
 disable-slash-command: true
@@ -31,7 +31,9 @@ reference file before responding:
 | Merge strategies | `@references/merge-strategies.md` | Explicit merges, fast-forward, rebase, squash-on-merge, decision matrix |
 | Branch strategies & handling | `@references/branching-strategies.md` | Mainline/trunk, GitHub Flow, Git Flow, epic-tree & dependency-stacked branching, naming rules, merge vs rebase |
 | Worktrees & isolation | `@references/worktrees.md` | Detect existing isolation, native vs manual worktrees, `.gitignore` safety, worktree lifecycle |
-| Commit conventions | `@references/commit-conventions.md` | Conventional Commits spec, type table, hotfix override, atomic standards, staged-only constraints |
+
+For commit subject/body formatting, Conventional Commit types, or staged-diff
+commit message drafting, route to `git-commit-message`.
 
 Read only the reference(s) needed for the query. Never load all references
 upfront.
@@ -98,7 +100,7 @@ plus a `git show <sha>:<path>` per side — that is four calls and ~25 KB of con
 script answers it in one. Only then read the conflicted blobs themselves; choosing how two
 divergent revisions compose is judgement and stays with you.
 
-`git rebase --continue` is not new commit authoring — the Conventional Commit rules in `@references/commit-conventions.md` do not apply to it.
+`git rebase --continue` is not new commit authoring — the rules in `git-commit-message` do not apply to it.
 Approval is still required where the repo instructions demand it, and always pass
 `GIT_EDITOR=true` (or `-c core.editor=true`) so the editor never opens.
 
