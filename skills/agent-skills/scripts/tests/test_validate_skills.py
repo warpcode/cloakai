@@ -292,6 +292,27 @@ class TestScriptability(unittest.TestCase):
             self.assertEqual(statuses["workflow-scriptability"], "WARN")
             self.assertFalse(any(s == "FAIL" for _, s, _ in results))
 
+    def test_verbose_description_warns_and_over_cap_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            skill = Path(tmp) / "verbose-skill"
+            skill.mkdir()
+            verbose_desc = "Use when testing " + ("word " * 40)
+            (skill / "SKILL.md").write_text(
+                f"---\nname: verbose-skill\ndescription: {verbose_desc}\n---\n# Body\n",
+                encoding="utf-8",
+            )
+            statuses = {c: s for c, s, _ in validate.validate_skill(skill)}
+            self.assertEqual(statuses["description-length"], "WARN")
+            self.assertNotIn("FAIL", statuses.values())
+
+            over_cap = "Use when testing " + ("x" * 1020)
+            (skill / "SKILL.md").write_text(
+                f"---\nname: verbose-skill\ndescription: {over_cap}\n---\n# Body\n",
+                encoding="utf-8",
+            )
+            statuses_fail = {c: s for c, s, _ in validate.validate_skill(skill)}
+            self.assertEqual(statuses_fail["description-length"], "FAIL")
+
 
 class TestKnowledgeCentreRoutingHub(unittest.TestCase):
     """Routing-hub Knowledge Centre skills pass validation cleanly."""

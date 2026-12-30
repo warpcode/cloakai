@@ -30,7 +30,7 @@ For **tool-backed skills** that wrap CLIs or APIs:
 ## Authoring & Validation Lifecycle
 
 1. **Choose the right layer**: Confirm the need belongs in a Skill rather than an Agent, Command, Rule, or Hook via [Artifact Decision Matrix](artifact-decision-matrix.md).
-2. **Design package layout**: Keep `SKILL.md` concise (<500 lines; ideally <120 lines as a routing hub) and pushy in `description` (<1024 chars with literal trigger phrases). Move deep docs to `references/`, portable single-agent checklists to `workflows/`, schemas to `templates/`, and deterministic logic to `scripts/`. See `skills/skill-structure.md` and `skills/platforms/antigravity.md`.
+2. **Design package layout**: Keep `SKILL.md` concise (<500 lines; ideally <120 lines as a routing hub) with a minimal, single-clause `Use when ...` `description` (target <=120 chars, `WARN` >200 chars, hard cap 1024 chars; zero duplicate sentences, platform lists, or eval-phrase stuffing) that passes metadata-only trigger evals. Move deep docs to `references/`, portable single-agent checklists to `workflows/`, schemas to `templates/`, and deterministic logic to `scripts/`. See `skills/skill-structure.md` and `skills/platforms/antigravity.md`.
 3. **Author bundled scripts (when tool-backed)**: Follow `skills/script-standards.md`, `skills/cli-integration/cli-to-skill.md`, and `skills/cli-integration/script-patterns.md`.
 4. **Validate, eval & audit**:
    - Structure, syntax, and evals: `python3 <skill-dir>/scripts/validate.py --strict-evals <skill-directory>`
@@ -54,6 +54,6 @@ For **tool-backed skills** that wrap CLIs or APIs:
 Every created or edited skill package must satisfy:
 1. `python3 <skill-dir>/scripts/validate.py --strict-evals <skill-path>` passes with zero `FAIL`s and zero unintended `WARN`s.
 2. `evals/evals.json` includes `>= 3` task evals with concrete `assertions`, `>= 5` positive and `>= 5` negative `triggers`, and 100% coverage of every `workflows/*.md` file, verified via `evals.py`.
-3. `SKILL.md` stays strictly under 500 lines (routing hubs target <120 lines), with `description` under 1024 characters.
+3. `SKILL.md` stays strictly under 500 lines (routing hubs target <120 lines), and `description` is as small as possible (single `Use when ...` clause, <=200 chars without warning, target <=120 chars, hard cap 1024) while achieving `recall >= 0.9` and `fpr <= 0.1` in `evals.py --mode triggers` without keyword stuffing.
 4. No subagent JSON orchestration, dated session war stories, shell loops, `jq` chains, or inline `python3 -c` in `SKILL.md`.
 5. Tool-backed skills expose report-only-by-default scripts that compile (`py_compile` / `bash -n`) and have been executed at least once.

@@ -1,8 +1,6 @@
 ---
 name: <domain>-<framework>-guidelines
-description: >
-  Active constraints for [Language/Framework]. Use when writing, refactoring,
-  or reviewing [component type].
+description: Use when writing, refactoring, or reviewing [Language/Framework component].
 ---
 
 # Guidelines / best-practices template

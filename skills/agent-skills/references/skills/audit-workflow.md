@@ -7,10 +7,10 @@ Standard Operating Procedure for auditing triggering reliability, structural hea
 ## Audit Execution Steps
 
 1. **Structural & Eval Validation**: Execute `python3 <skill-dir>/scripts/validate.py --strict-evals <skill-path>` and `python3 <skill-dir>/scripts/evals.py --mode schema <skill-path>` to catch syntax, frontmatter, missing resource, and eval coverage errors.
-2. **Triggering Review**:
-   - Inspect frontmatter `description` for literal user trigger phrases.
-   - Verify length is under 1024 characters.
-   - Address undertriggering or overtriggering using `@workflows/run-skill-evals.md` and `@scripts/evals.py --mode triggers`.
+2. **Triggering & Description Token-Efficiency Review**:
+   - Require a minimal single-clause `Use when ...` `description` (target <=120 chars, `WARN` >200 chars, hard cap 1024 chars).
+   - Strip duplicate capability/trigger sentences (`"Does X. Use when doing X."`), platform laundry lists, and benchmark-specific keyword stuffing.
+   - Verify the trimmed `description` passes metadata-only routing (`recall >= 0.9`, `fpr <= 0.1`) and paired task benchmarks using `@workflows/run-skill-evals.md` and `@scripts/evals.py --mode triggers`.
 3. **Progressive Disclosure Audit**:
    - Verify `SKILL.md` body is concise (<500 lines, target ~60-80 lines).
    - Ensure deep domain knowledge is deferred to `@references/`.

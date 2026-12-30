@@ -8,8 +8,8 @@ against the key rules documented in ../SKILL.md:
   - SKILL.md exists; frontmatter delimited by '---' and parses as YAML
   - frontmatter `name`: present, lowercase hyphen-separated,
     matches the folder name exactly
-  - frontmatter `description`: present, <=1024 chars (platform cap),
-    states when to use the skill
+  - frontmatter `description`: present, <=200 chars recommended (WARN >200,
+    FAIL >1024 platform cap), states when to use the skill
   - body <=500 lines (progressive-disclosure budget)
   - every referenced resource path (references/, workflows/, templates/,
     scripts/, assets/) exists relative to the skill folder; fenced code blocks
@@ -58,6 +58,7 @@ except Exception:
     audit_skill_scripts = None
     get_bundled_scripts = None
 
+WARN_DESC_CHARS = 200
 MAX_DESC_CHARS = 1024
 MAX_BODY_LINES = 500
 
@@ -343,6 +344,13 @@ def validate_skill(skill_dir, audit_script_usage=False, sessions=200, strict_eva
         desc = str(desc)
         if len(desc) > MAX_DESC_CHARS:
             add("description-length", "FAIL", f"{len(desc)} chars > {MAX_DESC_CHARS}")
+        elif len(desc) > WARN_DESC_CHARS:
+            add(
+                "description-length",
+                "WARN",
+                f"{len(desc)} chars > {WARN_DESC_CHARS} token-efficiency budget "
+                f"(keep as small as possible with single-clause 'Use when ...' <= {WARN_DESC_CHARS} chars)",
+            )
         else:
             add("description-length", "PASS")
         if TRIGGER_RE.search(desc):

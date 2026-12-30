@@ -1,8 +1,6 @@
 ---
 name: <domain>-<topic>
-description: >
-  Domain knowledge centre for [Topic/Tool]. Use when [literal user trigger
-  phrases, file types, or CLI workflows].
+description: Use when working with [Topic/Tool, key artifacts, or CLI workflows].
 ---
 
 # <Domain> Knowledge Centre

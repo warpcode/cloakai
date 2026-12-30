@@ -57,7 +57,7 @@ Every skill package maintains `<skill-dir>/evals/evals.json` with:
    - Generate prompt bundle (dry-run): `python3 <skill-dir>/scripts/evals.py --mode triggers <target-skill> --runner dry-run --out <workspace>/trigger-prompts.json` (or `--json`)
    - Run automated CLI judge (when `agy` or `claude` is available): `python3 <skill-dir>/scripts/evals.py --mode triggers <target-skill> --runner agy --min-recall 0.9 --max-fpr 0.1`
    - Or dispatch isolated metadata-only judge subagents with each generated prompt from `--runner dry-run` and score recall (`>= 90%`) and false-positive rate (`<= 10%`).
-   - Tune frontmatter `description` from missed positives and false-positive near-misses until thresholds pass.
+   - Tune and **minimize** frontmatter `description` to the smallest single-clause `Use when ...` wording (target `<= 120` chars, `<= 200` chars without validator warning, zero platform lists or query-specific phrase stuffing) that still passes `recall >= 0.9` and `fpr <= 0.1`.
 
 3. **Paired Task Runs (`with_skill` vs. Baseline)**:
    - Generate paired manifests: `python3 <skill-dir>/scripts/evals.py --mode tasks <target-skill> --out <workspace>/manifests.json`

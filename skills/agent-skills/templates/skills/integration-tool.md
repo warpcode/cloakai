@@ -1,8 +1,6 @@
 ---
 name: <tool>-<domain>
-description: >
-  Executable patterns to control/query [Tool/Service]. Use when interacting
-  with [API/protocol/CLI].
+description: Use when querying or operating [Tool/Service, CLI, or API].
 ---
 
 # Integration / tool-bound template

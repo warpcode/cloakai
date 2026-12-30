@@ -1,8 +1,6 @@
 ---
 name: <prefix>-<workflow-name>
-description: >
-  Triggers when [exact trigger/action]. Use to run [procedure] and produce
-  verifiable evidence of completion.
+description: Use when running [procedure] for [target artifacts or scope].
 ---
 
 # Workflow / SOP template

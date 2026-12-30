@@ -7,8 +7,9 @@ description: Use when creating, validating, or evaluating SKILL.md skills.
 
 Standalone guide and validator suite for skill packages. Skills are **domain knowledge centres + single-agent workflows + black-box scripts**; role personas and multi-agent orchestration belong in agents (see the `agent-subagents` skill).
 
-## Hard Prohibitions for `SKILL.md`
+## Hard Prohibitions & Requirements for `SKILL.md`
 
+- **Minimal, token-efficient `description`** — `description` loads into every turn across the entire skill catalog. Keep it as small as possible (single `Use when ...` clause, `<= 200` chars without warning, target `<= 120` chars) while passing `evals.py --mode triggers` (`recall >= 0.9`, `fpr <= 0.1`); never repeat capability + trigger sentences, list platform names, or stuff benchmark-specific phrases.
 - **No subagent JSON orchestration or delegation protocols** — put them in an agent or command.
 - **No dated war stories** — distill timeless gotchas into `@references/`; turn repeated commands into `@scripts/`.
 - **No shell loops, `jq` chains, or inline `python3 -c`** — put deterministic logic behind `--help` in `@scripts/`.

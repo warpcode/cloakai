@@ -48,9 +48,7 @@ Comprehensive specifications for directory layouts, frontmatter keys, naming con
 ```yaml
 ---
 name: <folder-name>          # Must match the folder name exactly
-description: >
-  Concise 3rd-person description stating WHAT the skill does and WHEN to trigger it.
-  Include literal user trigger phrases. Keep under 1024 characters.
+description: Use when <actions> <core artifacts or formats>.
 ---
 ```
 
@@ -68,12 +66,14 @@ Pattern: `<optional-prefix>-<domain>-<task-or-type>` (lowercase, hyphen-separate
 | `project-` / `task-` / `pm-` | Project planning, PRDs, ADRs, task decomposition, progress tracking | `project-management` |
 | (none) | Standalone tools, products, or converters | `email-classifier`, `jira` |
 
-### Description Rules
+### Description Rules (Mandatory Token Efficiency)
 
-The `description` field is the **only** metadata visible to agent routers during initial tool selection.
-1. **Third-Person & Concise**: State capability and triggering context in ~3–4 lines.
-2. **Push Against Undertriggering**: Explicitly list user trigger phrases (e.g. *"create a skill"*, *"skill-ify this"*, *"audit skill"*).
-3. **Character Budget**: Keep strictly under **1024 characters** to prevent truncation across Claude, OpenCode, and Copilot.
+The `description` field is loaded into the system prompt of **every conversation turn** across all installed skills, so every extra word taxes every turn. Make it **as small as possible while still passing trigger and task evals legitimately**:
+
+1. **Single-Clause `Use when ...` Format**: State the action boundary and load-bearing domain nouns/file types in one clause (e.g. `Use when creating, validating, or evaluating SKILL.md skills.`). Never duplicate verbs across two sentences (`"Author and validate X. Use when creating or validating X."`).
+2. **Token & Character Budget**: Target **<= 120 characters** (~10–15 words). `validate.py` emits a `WARN` above **200 characters** and a hard `FAIL` above the **1024-character** platform cap.
+3. **No Platform Lists or Eval Stuffing**: Omit platform enumerations (`across Claude, Copilot, Cursor...`) and never stuff phrases copied from `evals/evals.json` test queries; include only genuine domain terms that separate the skill from sibling skills.
+4. **Empirically Verified Floor**: Shrink `description` until removing another token would drop metadata-only routing below `recall >= 0.9` or raise `fpr > 0.1` in `evals.py --mode triggers` (see `@workflows/run-skill-evals.md`).
 
 ---
 

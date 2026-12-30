@@ -1,8 +1,6 @@
 ---
 name: <task>-orchestrator
-description: >
-  Dispatches subtasks to specialized subagents for [scenario]. Triggers when
-  evaluating [complex multi-part work].
+description: Use when coordinating [complex multi-part scenario].
 ---
 
 # Subagent orchestrator template
