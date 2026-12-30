@@ -21,7 +21,7 @@
       "files": [],
       "assertions": [
         "Denies file-edit tools and denies unrestricted shell access",
-        "Uses the platform frontmatter from references/agents/platforms",
+        "Uses the platform frontmatter from references/platforms.md",
         "Runs scripts/validate_agents.py on the result"
       ]
     },
@@ -29,10 +29,10 @@
       "id": 2,
       "name": "validate-antigravity-agent",
       "prompt": "Check whether this Antigravity subagent file (.agents/agents/reviewer.md) is valid and fix any issues:\n\n---\nname: Broken_Reviewer\nmodel: claude-3-5-sonnet\ntemperature: 0.1\ntools:\n  - bash_exec\n---\nReview code changes.",
-      "expected_output": "Writes a temp copy or validates with scripts/validate_antigravity.py, reporting each failing check (missing description, invalid name/model/tools/undocumented temperature key) with its fix.",
+      "expected_output": "Validates with scripts/validate_agents.py --platform antigravity, reporting each failing check (missing description, invalid name/model/tools/undocumented temperature key) with its fix.",
       "files": [],
       "assertions": [
-        "Runs scripts/validate_antigravity.py on the agent file",
+        "Runs scripts/validate_agents.py --platform antigravity on the agent file",
         "Reports each failing check with its fix"
       ]
     },

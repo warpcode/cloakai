@@ -1,33 +1,34 @@
 #!/usr/bin/env python3
-"""
-validate.py
+"""validate_hooks.py - Validate lifecycle hook configs (*.json, *.ts, *.js).
 
-Purpose: Validate lifecycle hook configuration files (*.json, *.yaml, *.ts, *.js)
-across supported AI agent platforms (Claude Code, GitHub Copilot/VS Code,
-Google Antigravity, OpenCode, ChatGPT/Codex, Cursor, Hermes Agent).
+Supports Claude Code, GitHub Copilot/VS Code, Google Antigravity, OpenCode,
+OpenAI Codex, and Cursor hook configs.
 
 Checks performed:
-  - Valid JSON/YAML structure
-  - Recognized event names per platform
-  - Correct matcher regex and if-condition syntax
-  - Handler structure: `type: "command"`, valid timeouts, OS overrides
-  - Executable script path existence where statically determinable
+  - Valid JSON structure and recognizable hook container (`hooks` map,
+    Antigravity top-level named map, or direct event keys)
+  - Recognized lifecycle event names across supported platforms
+  - Matcher regex compilation
+  - Handler structure: valid `type`, `command` (or Copilot `windows`/`linux`/`osx`
+    overrides for `type: "command"`), and numeric `timeout` / `timeoutSec`
+  - Basic sanity check for OpenCode TS/JS plugin exports
 
 Usage:
-    ./validate.py <path-to-hook-file-or-dir> [<path> ...]
-    ./validate.py --self-test
+    python3 validate_hooks.py <path-to-hook-file-or-dir> [...]
+    python3 validate_hooks.py --self-test
 """
+
+from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
-import tempfile
 from pathlib import Path
+from typing import Any
 
 KNOWN_EVENTS = {
-    # Claude Code
+    # Claude Code & Copilot
     "SessionStart", "Setup", "UserPromptSubmit", "UserPromptExpansion",
     "PreToolUse", "PermissionRequest", "PermissionDenied", "PostToolUse",
     "PostToolUseFailure", "PostToolBatch", "Notification", "MessageDisplay",
@@ -47,77 +48,72 @@ KNOWN_EVENTS = {
     "message.updated", "message.part.updated", "permission.asked",
     # Hermes
     "pre_llm_call", "post_llm_call", "pre_tool_call", "post_tool_call",
-    "session_start", "session_end"
+    "session_start", "session_end",
 }
 
+VALID_HANDLER_TYPES = {"command", "http", "mcp_tool", "prompt", "agent"}
 
-def validate_matcher(matcher_str: str) -> list[str]:
+
+def validate_matcher(matcher_str: Any) -> list[str]:
     """Validate a matcher pattern string."""
-    errors = []
     if not isinstance(matcher_str, str):
         return ["matcher must be a string"]
     if matcher_str in ("", "*"):
         return []
-    # If contains regex special chars, verify regex compilation
     try:
         re.compile(matcher_str)
     except re.error as e:
-        errors.append(f"invalid matcher regex '{matcher_str}': {e}")
-    return errors
+        return [f"invalid matcher regex '{matcher_str}': {e}"]
+    return []
 
 
-def validate_handler(handler: dict, idx: int) -> list[str]:
+def validate_handler(handler: Any, idx: int) -> list[str]:
     """Validate a single hook handler object."""
-    errors = []
+    errors: list[str] = []
     if not isinstance(handler, dict):
         return [f"handler [{idx}] must be a dictionary"]
-    
+
     htype = handler.get("type", "command")
-    if htype not in ("command", "http", "mcp_tool", "prompt", "agent"):
+    if htype not in VALID_HANDLER_TYPES:
         errors.append(f"handler [{idx}]: unknown handler type '{htype}'")
-        
+
     if htype == "command":
-        if "command" not in handler:
-            errors.append(f"handler [{idx}]: missing required 'command' property")
-        elif not isinstance(handler["command"], str) and not isinstance(handler["command"], list):
+        has_cmd = "command" in handler
+        has_os_override = any(isinstance(handler.get(k), str) and handler.get(k) for k in ("windows", "linux", "osx"))
+        if not has_cmd and not has_os_override:
+            errors.append(f"handler [{idx}]: missing required 'command' (or windows/linux/osx override)")
+        elif has_cmd and not isinstance(handler["command"], (str, list)):
             errors.append(f"handler [{idx}]: 'command' must be a string or list")
-            
-    if "timeout" in handler and not isinstance(handler["timeout"], (int, float)):
-        errors.append(f"handler [{idx}]: 'timeout' must be a number")
-        
+
+    for tkey in ("timeout", "timeoutSec"):
+        if tkey in handler and not isinstance(handler[tkey], (int, float)):
+            errors.append(f"handler [{idx}]: '{tkey}' must be a number")
+
     return errors
 
 
 def validate_hook_config(path: Path) -> list[str]:
     """Validate a hook JSON configuration file."""
-    errors = []
+    errors: list[str] = []
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
+        data = json.loads(path.read_text(encoding="utf-8"))
     except Exception as e:
         return [f"JSON parse error: {e}"]
 
     if not isinstance(data, dict):
         return ["Root JSON element must be an object"]
 
-    # Detect format:
-    # 1. Standard "hooks": { EventName: [...] }
-    # 2. Antigravity named map: { "name": { EventName: [...] } }
-    # 3. Cursor: { "version": 1, "hooks": { ... } }
-
-    hooks_map = None
+    hooks_map: dict[str, Any] | None = None
     if "hooks" in data and isinstance(data["hooks"], dict):
         hooks_map = data["hooks"]
     else:
-        # Check if top level is named hooks (Antigravity format)
         is_named_map = any(
-            isinstance(v, dict) and any(ev in KNOWN_EVENTS for ev in v.keys())
-            for v in data.values() if isinstance(v, dict)
+            isinstance(v, dict) and any(ev in KNOWN_EVENTS for ev in v)
+            for v in data.values()
         )
         if is_named_map:
-            # Flatten named groups for validation
             hooks_map = {}
-            for hook_name, hook_spec in data.items():
+            for hook_spec in data.values():
                 if isinstance(hook_spec, dict):
                     for ev, handlers in hook_spec.items():
                         if ev == "enabled":
@@ -127,8 +123,7 @@ def validate_hook_config(path: Path) -> list[str]:
                         )
 
     if hooks_map is None:
-        # Check if root keys are direct event names
-        if any(k in KNOWN_EVENTS for k in data.keys()):
+        if any(k in KNOWN_EVENTS for k in data):
             hooks_map = data
         else:
             return ["No recognizable 'hooks' block or event mappings found"]
@@ -146,14 +141,11 @@ def validate_hook_config(path: Path) -> list[str]:
             if not isinstance(group, dict):
                 errors.append(f"Event '{event_name}' group [{group_idx}] must be a dict")
                 continue
-
             if "matcher" in group:
                 errors.extend(validate_matcher(group["matcher"]))
-
             handlers = group.get("hooks", [group]) if "hooks" in group else [group]
             if not isinstance(handlers, list):
                 handlers = [handlers]
-
             for h_idx, handler in enumerate(handlers):
                 errors.extend(validate_handler(handler, h_idx))
 
@@ -161,18 +153,21 @@ def validate_hook_config(path: Path) -> list[str]:
 
 
 def validate_file_or_dir(target_path: Path) -> tuple[int, int]:
-    """Validate a path and return (passed, failed) counts."""
+    """Validate a file or directory and return (passed, failed) counts."""
     passed = 0
     failed = 0
 
     if target_path.is_dir():
-        candidates = list(target_path.glob("**/*.json")) + list(target_path.glob("**/*.ts"))
+        candidates = sorted(
+            list(target_path.rglob("*.json"))
+            + list(target_path.rglob("*.ts"))
+            + list(target_path.rglob("*.js"))
+        )
     else:
         candidates = [target_path]
 
     for p in candidates:
-        if p.name.endswith(".ts") or p.name.endswith(".js"):
-            # Minimal sanity check for TS/JS plugins
+        if p.suffix in (".ts", ".js"):
             try:
                 content = p.read_text(encoding="utf-8")
                 if "Plugin" in content or "tool.execute" in content or "export" in content:
@@ -199,79 +194,40 @@ def validate_file_or_dir(target_path: Path) -> tuple[int, int]:
     return passed, failed
 
 
+_IN_SELF_TEST = False
+
+
 def run_self_test() -> int:
-    """Execute internal validation tests against synthetic fixtures."""
-    print("Running self-test...")
-    with tempfile.TemporaryDirectory() as tmpdir:
-        tmp = Path(tmpdir)
+    """Run scripts/tests/test_validate_hooks.py as the built-in self-test."""
+    global _IN_SELF_TEST
+    if _IN_SELF_TEST:
+        return 0
+    import unittest
 
-        # 1. Valid Claude / Copilot hook
-        good_claude = tmp / "claude.json"
-        good_claude.write_text(
-            json.dumps({
-                "hooks": {
-                    "PreToolUse": [
-                        {
-                            "matcher": "Bash|Edit",
-                            "hooks": [{"type": "command", "command": "./scripts/lint.sh"}]
-                        }
-                    ]
-                }
-            })
-        )
-
-        # 2. Valid Antigravity hook
-        good_agy = tmp / "antigravity.json"
-        good_agy.write_text(
-            json.dumps({
-                "safety-gate": {
-                    "enabled": True,
-                    "PreToolUse": [
-                        {
-                            "matcher": "run_command",
-                            "hooks": [{"type": "command", "command": "./scripts/check.sh"}]
-                        }
-                    ]
-                }
-            })
-        )
-
-        # 3. Invalid hook (missing command)
-        bad_hook = tmp / "bad.json"
-        bad_hook.write_text(
-            json.dumps({
-                "hooks": {
-                    "PreToolUse": [
-                        {"hooks": [{"type": "command"}]}
-                    ]
-                }
-            })
-        )
-
-        p1, f1 = validate_file_or_dir(good_claude)
-        p2, f2 = validate_file_or_dir(good_agy)
-        p3, f3 = validate_file_or_dir(bad_hook)
-
-        if p1 == 1 and f1 == 0 and p2 == 1 and f2 == 0 and p3 == 0 and f3 == 1:
-            print("\nSelf-test passed successfully!")
-            return 0
-        else:
-            print(f"\nSelf-test failed! Results: good1=({p1},{f1}), good2=({p2},{f2}), bad=({p3},{f3})")
-            return 1
+    tests_dir = Path(__file__).resolve().parent / "tests"
+    _IN_SELF_TEST = True
+    try:
+        suite = unittest.TestLoader().discover(str(tests_dir), pattern="test_validate_hooks.py")
+        result = unittest.TextTestRunner(verbosity=0).run(suite)
+    finally:
+        _IN_SELF_TEST = False
+    ok = result.wasSuccessful() and result.testsRun > 0
+    print(f"self-test : {'PASS' if ok else 'FAIL'} ({result.testsRun} tests)")
+    return 0 if ok else 1
 
 
-def main():
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate agent lifecycle hook configurations.")
     parser.add_argument("paths", nargs="*", help="Paths to hook files or directories")
     parser.add_argument("--self-test", action="store_true", help="Run self-tests")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.self_test:
-        sys.exit(run_self_test())
+        return run_self_test()
 
     if not args.paths:
         parser.print_help()
-        sys.exit(1)
+        return 1
 
     total_passed = 0
     total_failed = 0
@@ -286,8 +242,8 @@ def main():
         total_failed += failed
 
     print(f"\nTotal: {total_passed} passed, {total_failed} failed")
-    sys.exit(1 if total_failed > 0 else 0)
+    return 1 if total_failed > 0 else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

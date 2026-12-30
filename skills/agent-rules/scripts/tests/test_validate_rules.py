@@ -95,6 +95,34 @@ class TestValidateRule(unittest.TestCase):
         statuses = {c: s for c, s, _ in res}
         self.assertEqual(statuses.get("claude-paths"), "FAIL")
 
+    def test_mixed_dialect_warns(self):
+        mixed = self.tmp / "mixed.instructions.md"
+        mixed.write_text(
+            "---\n"
+            "applyTo: '**/*.ts'\n"
+            "alwaysApply: false\n"
+            "---\n"
+            "# Mixed Dialect Rule Body\n"
+        )
+        statuses = {c: s for c, s, _ in validate.validate_rule(mixed)}
+        self.assertEqual(statuses.get("mixed-dialect"), "WARN")
+
+    def test_line_budgets_warn(self):
+        claude_dir = self.tmp / ".claude" / "rules"
+        claude_dir.mkdir(parents=True)
+        long_claude = claude_dir / "long-rule.md"
+        long_claude.write_text("# Long Claude Rule\n" + ("rule line\n" * 205))
+        statuses = {c: s for c, s, _ in validate.validate_rule(long_claude)}
+        self.assertEqual(statuses.get("line-budget"), "WARN")
+
+        cursor_long = self.tmp / "long-rule.mdc"
+        cursor_long.write_text("# Long Cursor Rule\n" + ("rule line\n" * 505))
+        statuses_c = {c: s for c, s, _ in validate.validate_rule(cursor_long)}
+        self.assertEqual(statuses_c.get("line-budget"), "WARN")
+
+    def test_self_test_flag(self):
+        self.assertEqual(validate.main(["--self-test"]), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

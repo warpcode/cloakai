@@ -26,7 +26,7 @@ STEP 1: ORIENT (before looking for work)
   directories (exclude vendor, node_modules, build output, tests, docs, generated code),
   sorted alphabetically. Compute `week=$(date +%V)`; your slice is directory number
   `(week + <your agent offset>) mod <count>`. Agent offsets: bolt 0, sentinel 1,
-  docs-audit 2, test-smith 3, workflow-warden 4, ratchet 5, flake-hunter 6, release-scribe 7.
+  docs-auditor 2, test-smith 3, workflow-warden 4, ratchet 5, flake-hunter 6, release-scribe 7.
   Search your slice thoroughly first. Cross-cutting checks the agent block marks as
   "always" are not sliced. You may pick a finding outside the slice only if it is clearly
   higher impact than anything inside it.

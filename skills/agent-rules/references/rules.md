@@ -1,44 +1,77 @@
 # Authoring Rules & Instructions
 
-Create, configure, transpile, and maintain persistent AI rules and instructions across GitHub Copilot/VS Code, Cursor, Google Antigravity, Claude Code, ChatGPT/OpenAI Codex, OpenCode, and Hermes Agent.
-
-Rules provide **persistent always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), path-scoped (`applyTo:`/`globs:`/`paths:`), or model-decision context**; deterministic enforcement belongs in Hooks and on-demand domain knowledge belongs in Skills. See [Artifact Decision Matrix](artifact-decision-matrix.md).
+Persistent rules supply **always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), path-scoped (`applyTo:`/`globs:`/`paths:`), or model-decision context**. Rules *guide* probabilistically; deterministic enforcement belongs in Hooks — see `../agent-skills/references/artifact-decision-matrix.md` and `../agent-hooks/references/simulating-rules.md` (for simulating path-scoped rules via hooks).
 
 ## Platform Matrix
 
-| Platform | Workspace Path | User / Global Path | File Extension | Frontmatter Dialect |
+| Platform | Workspace Path | Global Path | Extension | Frontmatter Dialect |
 |---|---|---|---|---|
-| **GitHub Copilot / VS Code** | `.github/instructions/`<br>`.github/copilot-instructions.md` | VS Code User Settings / `~/.copilot/` | `.instructions.md` | `applyTo:`, `description:`, `excludeAgent:` |
-| **Cursor** | `.cursor/rules/`<br>`.cursorrules` (legacy root) | Settings > User Rules | `.mdc` *(mandatory)* | `globs:`, `description:`, `alwaysApply:` |
-| **Google Antigravity** | `.agents/rules/`<br>`GEMINI.md` / `AGENTS.md` | `~/.gemini/GEMINI.md`<br>`~/.gemini/config/rules/` | `.md` | `trigger:` / `activation:`, `globs:`, `description:` |
-| **Claude Code** | `.claude/rules/`<br>`CLAUDE.md` (hierarchical) | `~/.claude/CLAUDE.md`<br>`~/.claude/rules/` | `.md` | `paths:` (omitted = always on) |
-| **ChatGPT / Codex** | `.codex/rules/*.rules`<br>`AGENTS.md` (repo root) | `~/.codex/rules/`<br>`~/.codex/config.toml` | `.rules`, `.md` | Policy DSL; simulated via `hooks.json` |
-| **OpenCode** | `AGENTS.md` (root/dir)<br>`opencode.json` | `~/.config/opencode/AGENTS.md` | `.md`, `.json` | Multi-file `instructions: []`; plugin hooks |
-| **Hermes Agent** | `AGENTS.md`, `.hermes.md`<br>`AGENTS.override.md` | `SOUL.md` (personality)<br>`~/.hermes/` | `.md` | Layered prompt hierarchy |
+| **Copilot / VS Code** | `.github/instructions/`, `.github/copilot-instructions.md`, `AGENTS.md` | VS Code Settings / `~/.copilot/` | `.instructions.md` | `applyTo:`, `description:`, `excludeAgent:` |
+| **Cursor** | `.cursor/rules/`, `.cursorrules` *(legacy)* | Settings > User Rules | `.mdc` *(mandatory)* | `globs:`, `description:`, `alwaysApply:` |
+| **Antigravity** | `.agents/rules/`, `GEMINI.md`, `AGENTS.md` | `~/.gemini/GEMINI.md`, `~/.gemini/config/rules/` | `.md` | `trigger:` / `activation:`, `globs:`, `description:` |
+| **Claude Code** | `.claude/rules/`, `CLAUDE.md` | `~/.claude/CLAUDE.md`, `~/.claude/rules/` | `.md` | `paths:` (omitted = always on) |
+| **OpenAI Codex** | `.codex/rules/*.rules`, `AGENTS.md` | `~/.codex/rules/`, `~/.codex/config.toml` | `.rules`, `.md` | Policy DSL; simulated via hooks |
+| **OpenCode** | `AGENTS.md`, `opencode.json` (`instructions`) | `~/.config/opencode/AGENTS.md` | `.md`, `.json` | Multi-file glob array; plugin hooks |
+| **Hermes Agent** | `AGENTS.md`, `.hermes.md`, `AGENTS.override.md` | `SOUL.md`, `~/.hermes/` | `.md` | Layered prompt hierarchy |
 
-## Dialect Mapping Table
+## Cross-Platform Dialect Mapping
 
-| Universal Field | Copilot / VS Code | Cursor (`.mdc`) | Antigravity (`.md`) | Claude Code (`.md`) |
+Never mix keys from multiple platform dialects in the same file.
+
+| Behavior | Copilot / VS Code | Cursor (`.mdc`) | Antigravity (`.md`) | Claude Code (`.md`) |
 |---|---|---|---|---|
-| **Globs / Patterns** | `applyTo: "src/api/**/*.ts"` | `globs: "src/api/**/*.ts"` | `globs: "src/api/**/*.ts"` | `paths: ["src/api/**/*.ts"]` |
-| **Always Active** | `applyTo: "**"` (or root file) | `alwaysApply: true` | `trigger: always_on` | *(omit `paths` key)* |
-| **Model / Intelligent** | `description: "..."` | `description: "..."` + `alwaysApply: false` | `trigger: model_decision` + `description: "..."` | *(use skill or root CLAUDE.md)* |
-| **Manual / @mention** | In UI attach menu | `@rule-name` in chat | `trigger: manual` | *(reference file path)* |
-| **Agent Exclusions** | `excludeAgent: "coding-agent"` | — | — | — |
+| **Path-scoped** | `applyTo: "src/api/**/*.ts"` | `globs: "src/api/**/*.ts"` + `alwaysApply: false` | `trigger: glob` + `globs: "..."` | `paths: ["src/api/**/*.ts"]` |
+| **Always active** | `applyTo: "**"` (or root file) | `alwaysApply: true` | `trigger: always_on` | *(omit `paths` key)* |
+| **Model decision** | `description: "..."` | `description: "..."` + `alwaysApply: false` | `trigger: model_decision` + `description: "..."` | *(use skill or root `CLAUDE.md`)* |
+| **Manual / @mention** | UI attach menu | `alwaysApply: false` (no `globs`/`description`) | `trigger: manual` | *(reference path)* |
+| **Agent exclusion** | `excludeAgent: "coding-agent"` | — | — | — |
 
-## Platform Reference Guides
+## Platform Schemas, Quirks & Budgets
 
-- `rules/platforms/antigravity.md`, `rules/platforms/cursor.md`, `rules/platforms/copilot-vscode.md`, `rules/platforms/claude-code.md`, `rules/platforms/codex.md`, `rules/platforms/opencode.md`, `rules/platforms/hermes.md`
-- `rules/hooks-and-simulation.md`: Simulating path-scoped rules on platforms lacking native frontmatter glob engines.
-- `rules/best-practices.md`: Token budgeting, negative constraints, verifiable directives, and conflict hierarchy.
+### GitHub Copilot / VS Code
+- Docs: <https://code.visualstudio.com/docs/agent-customization/custom-instructions>
+- Scoped files under `.github/instructions/` MUST end with `.instructions.md` (lowercase hyphenated stem).
+- `excludeAgent`: `"code-review"` or `"coding-agent"`.
+- `.github/copilot-instructions.md` applies repo-wide (keep concise; Copilot code-review caps at ~4,000 chars); `AGENTS.md` resolves nearest-wins. Target `< 300` lines per `.instructions.md`.
 
-## Standard Rule Templates
+### Cursor
+- Docs: <https://cursor.com/docs/rules>
+- **Mandatory `.mdc` extension** — plain `.md` files in `.cursor/rules/` are completely ignored.
+- 4-way activation matrix: `alwaysApply: true` = Always Active; `false` + `globs` = Auto-Attach; `false` + `description` = Apply Intelligently; `false` alone = Manual `@rule`. Target `< 500` lines.
 
-- `templates/rules/agent-safety-governance.instructions.md`
-- `templates/rules/ai-prompt-engineering-best-practices.instructions.md`
-- `templates/rules/api-mcp-development.instructions.md`
-- `templates/rules/language-framework-conventions.instructions.md`
-- `templates/rules/path-scoped-testing.instructions.md`
+### Google Antigravity
+- Docs: <https://antigravity.google/docs/rules-workflows/#workspace-rules>
+- Modular `.agents/rules/*.md` (also `.agent/rules/`, `.gemini/rules/`): `trigger` / `activation` in `always_on | glob | model_decision | manual`; `globs` / `glob_pattern` required for `glob`; `description` required for `model_decision`.
+- Directory `GEMINI.md` / `AGENTS.md` (no frontmatter): walks upward from CWD to repo root, concatenating files. Supports `@path` inlining; deduplicated by canonical resolved path (symlink-safe).
+- **Hard cap**: `12,000` characters per rule file.
+
+### Claude Code
+- Docs: <https://docs.anthropic.com/en/docs/claude-code>
+- `.claude/rules/*.md`: `paths` restricts loading; omitting `paths` makes the rule always on.
+- `CLAUDE.md` walks upward from CWD to git root (broadest first, most specific last). `@path` imports recurse up to depth **4**. Target `< 200` lines per `CLAUDE.md` and rule file.
+
+### OpenAI Codex / ChatGPT
+- Docs: <https://learn.chatgpt.com/docs/agent-configuration/rules>
+- **Workspace trust required**: project `.codex/` rules and hooks are ignored in untrusted workspaces.
+- `.codex/rules/*.rules` uses policy DSL (`policy tool_execution { deny pattern "rm -rf *", prompt pattern "git push*", require_approval true }`); explicit `deny` overrides `allow`.
+- Simulate path-scoped markdown rules via `hooks.json` (`../agent-hooks/references/simulating-rules.md`).
+
+### OpenCode
+- Docs: <https://opencode.ai/docs/configuration>
+- Uses `AGENTS.md` (`CLAUDE.md` fallback), plus `opencode.json` `instructions: ["docs/arch.md", ".github/instructions/*.instructions.md"]` (local files, globs, or URLs) and `permission` map.
+- Simulate dynamic path-scoped rule injection with `@opencode-ai/plugin` (`../agent-hooks/references/simulating-rules.md`).
+
+### Nous Hermes Agent
+- Docs: <https://hermes-agent.nousresearch.com/docs/>
+- Strict assembly precedence: `SOUL.md` (persona) > `.hermes.md` > `AGENTS.override.md` (gitignored personal overrides) > `AGENTS.md` > `CLAUDE.md` > `.cursorrules`.
+- Walks `AGENTS.md` from git root **downward** to CWD so deeper directories refine/override parent rules.
+
+## Authoring Rules & Conflict Hierarchy
+
+- **Scope hierarchy**: path-scoped rules > subdirectory `AGENTS.md` > root memory (`AGENTS.md`/`CLAUDE.md`/`.github/copilot-instructions.md`) > global defaults (`~/.agents/AGENTS.md`, `~/.gemini/GEMINI.md`). Explicit negative constraints override permissive defaults.
+- **Activation priority** (token economy): glob/path scoping > model decision > manual `@mention` > always-on (universal non-negotiables only).
+- **Verifiable directives + negative constraints**: replace `"write clean code"` with runnable commands (`"Run npm run lint and pytest tests/unit"`); replace `"try to avoid any"` with `"Do NOT use any; use unknown with narrowing"`.
+- **Pointer pattern**: link canonical repo example files instead of pasting large boilerplate blocks.
 
 ## Validation
 
@@ -46,4 +79,4 @@ Rules provide **persistent always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), pa
 python3 <skill-dir>/scripts/validate_rules.py <path-to-rule-or-dir>
 ```
 
-Checklist: correct location/extension, valid YAML frontmatter, matching platform dialect (never mix `applyTo` / `globs` / `paths` / `trigger`), tested globs, and token budget (<12,000 chars Antigravity, <200 lines Claude, <500 lines Cursor).
+Checks filename/extension, YAML frontmatter, body length, character budget (`> 12,000` chars), line budgets (`> 200` lines Claude, `> 500` lines Cursor), platform dialect field types, and mixed-dialect frontmatter warnings.

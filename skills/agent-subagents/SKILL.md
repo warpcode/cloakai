@@ -9,23 +9,16 @@ Standalone guide for role personas and multi-agent orchestration. Agents own *wh
 
 ## Routing
 
-| Need | Reference | Template |
+| Need | Resource | Template |
 |---|---|---|
-| Skill vs Agent vs Command vs Rule vs Hook | `@references/artifact-decision-matrix.md` | — |
-| Creating or auditing an agent | `@references/agents.md` | `templates/agents/` |
-| Least-privilege tools, model tiers, descriptions | `@references/agents/best-practices.md` | — |
-| Code-review agent design | `@references/agents/code-review.md` | `templates/agents/auditor-reviewer.md` |
-| Platform schemas (Claude Code, Copilot, Cursor, Antigravity, Codex, OpenCode, Hermes) | `@references/agents/platforms/` | — |
+| Skill vs Agent vs Command vs Rule vs Hook | `../agent-skills/references/artifact-decision-matrix.md` | — |
+| Archetypes, house rules, orchestration topologies, workflow | `@references/agents.md` | `templates/agents/auditor-reviewer.md`, `researcher-explorer.md`, `coordinator-orchestrator.md` |
+| Platform schemas & tool names (7 platforms) | `@references/platforms.md` | — |
 
-Templates: `researcher-explorer`, `auditor-reviewer`, `specialist-implementer`, `maintenance-janitor`, `coordinator-orchestrator`.
+## Black-Box Validator
 
-## Black-Box Validators
+| Script | Invocation | Run when |
+|---|---|---|
+| `@scripts/validate_agents.py` | `python3 <skill-dir>/scripts/validate_agents.py [--platform auto\|antigravity\|claude\|copilot\|opencode\|hermes] <agent-path>` | Creating or editing any `.agent.md` / agent spec; `--platform antigravity` (auto-enabled under `.agents/agents/` or `.gemini/`) enforces documented keys and attested tool names (exit `0`/`1`) |
 
-Run `python3 <skill-dir>/scripts/<name> <agent-path>` (exit `0`/`1`, per-check `PASS|FAIL|WARN`).
-
-| Script | Run when |
-|---|---|
-| `@scripts/validate_agents.py` | Creating or editing any `.agent.md` / agent spec |
-| `@scripts/validate_antigravity.py` | Editing Antigravity-compatible agents (strict frontmatter and tools) |
-
-Related skills: `agent-skills`, `agent-commands`, `agent-rules`, `agent-hooks`, `agent-prompts` (prompt body craft for persona text).
+Related skills: `agent-skills`, `agent-commands`, `agent-rules`, `agent-hooks`, `agent-prompts`.

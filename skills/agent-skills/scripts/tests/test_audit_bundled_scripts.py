@@ -137,6 +137,21 @@ class TestAuditBundledScripts(unittest.TestCase):
         self.assertEqual(status, "PASS")
         self.assertIn("all 1 script(s) active", detail)
 
+    def test_check_skill_references_scans_nested_refs_and_workflows(self):
+        from audit_bundled_scripts import check_skill_references
+
+        nested_ref = self.skill_dir / "references" / "sub" / "doc.md"
+        nested_ref.parent.mkdir(parents=True, exist_ok=True)
+        nested_ref.write_text("Run nested_helper.py\n")
+
+        wf_doc = self.skill_dir / "workflows" / "flow.md"
+        wf_doc.parent.mkdir(parents=True, exist_ok=True)
+        wf_doc.write_text("Run wf_helper.py\n")
+
+        self.assertTrue(check_skill_references(self.skill_dir, "nested_helper.py"))
+        self.assertTrue(check_skill_references(self.skill_dir, "wf_helper.py"))
+        self.assertFalse(check_skill_references(self.skill_dir, "missing_helper.py"))
+
 
 if __name__ == "__main__":
     unittest.main()

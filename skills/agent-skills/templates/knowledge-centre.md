@@ -3,6 +3,9 @@ name: <domain>-<topic>
 description: Use when working with [Topic/Tool, key artifacts, or CLI workflows].
 ---
 
+<!-- Before authoring, check the repo and ~/.agents/skills/ for existing duplicates. -->
+<!-- State the "why" behind non-obvious prohibitions; use a review rubric for subjective style rules. -->
+
 # <Domain> Knowledge Centre
 
 Concise routing hub for [Topic/Tool]. Deep reference material lives in `@references/` and deterministic operations live in `@scripts/`.
@@ -24,7 +27,7 @@ Concise routing hub for [Topic/Tool]. Deep reference material lives in `@referen
 
 ## Black-Box Scripts
 
-*(Omit this section for pure Knowledge Centre skills with no bundled scripts.)*
+*(Omit for pure Knowledge Centre skills with no scripts.)*
 
 Run scripts relative to `<skill-dir>/scripts/` with `--help` before inventing ad-hoc commands:
 
@@ -33,8 +36,6 @@ Run scripts relative to `<skill-dir>/scripts/` with `--help` before inventing ad
 | `<name>.py` | `python3 <skill-dir>/scripts/<name>.py --help` | [Single-call gather or deterministic check; report-only by default] |
 
 ## Common Pitfalls
-
-Keep entries timeless (no dated session logs or chronological anecdotes):
 
 - **Symptom**: [Observable failure] — **Cause**: [Underlying mechanism] — **Fix**: [Surgical resolution or script flag]
 

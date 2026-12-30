@@ -668,6 +668,68 @@ class TestWorkflowsAndEvals(unittest.TestCase):
             statuses = {c: s for c, s, _ in validate.validate_skill(self.skill, strict_evals=True)}
             self.assertEqual(statuses["evals-valid"], "FAIL", bad_ids)
 
+    def test_relative_cwd_path_passes(self):
+        (self.skill / "evals").mkdir()
+        triggers = [
+            {"query": f"q{i}", "should_trigger": True, "expected_workflow": "workflows/review.md"}
+            for i in range(5)
+        ] + [{"query": f"n{i}", "should_trigger": False} for i in range(5)]
+        evals = [
+            {
+                "id": i,
+                "name": f"c{i}",
+                "workflow": "workflows/review.md",
+                "prompt": "do",
+                "expected_output": "done",
+                "assertions": ["ok"],
+            }
+            for i in range(3)
+        ]
+        (self.skill / "evals" / "evals.json").write_text(
+            json.dumps({"skill_name": "wf-eval-skill", "triggers": triggers, "evals": evals}),
+            encoding="utf-8",
+        )
+        old_cwd = os.getcwd()
+        try:
+            os.chdir(self.skill)
+            results = validate.validate_skill(".", strict_evals=True)
+        finally:
+            os.chdir(old_cwd)
+        self.assertFalse(any(s == "FAIL" for _, s, _ in results), results)
+
+    def test_rejects_eval_files_traversal_and_self_negative_trigger(self):
+        (self.skill / "evals").mkdir()
+        triggers = [
+            {"query": f"q{i}", "should_trigger": True, "expected_workflow": "workflows/review.md"}
+            for i in range(5)
+        ] + [
+            {"query": f"n{i}", "should_trigger": False, "expected_skill": "wf-eval-skill" if i == 0 else "other"}
+            for i in range(5)
+        ]
+        evals = [
+            {
+                "id": i,
+                "name": f"c{i}",
+                "workflow": "workflows/review.md",
+                "prompt": "do",
+                "expected_output": "done",
+                "files": ["../escape.md"] if i == 0 else (["missing.md"] if i == 1 else "not-a-list"),
+                "assertions": ["ok"],
+            }
+            for i in range(3)
+        ]
+        (self.skill / "evals" / "evals.json").write_text(
+            json.dumps({"skill_name": "wf-eval-skill", "triggers": triggers, "evals": evals}),
+            encoding="utf-8",
+        )
+        res = dict((c, (s, d)) for c, s, d in validate.validate_skill(self.skill, strict_evals=True))
+        status, detail = res["evals-valid"]
+        self.assertEqual(status, "FAIL")
+        self.assertIn("evals[0].files invalid or missing path", detail)
+        self.assertIn("evals[1].files invalid or missing path", detail)
+        self.assertIn("evals[2].files must be a list", detail)
+        self.assertIn("negative query sets expected_skill", detail)
+
 
 if __name__ == "__main__":
     unittest.main()

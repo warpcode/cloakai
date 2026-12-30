@@ -9,18 +9,15 @@ Standalone guide for thin, user-invoked `/name` entrypoints. Commands bind param
 
 ## Routing
 
-| Need | Reference | Template |
+| Need | Resource | Template |
 |---|---|---|
-| Skill vs Agent vs Command vs Rule vs Hook | `@references/artifact-decision-matrix.md` | — |
-| Creating or auditing a command | `@references/commands.md` | `templates/commands/` |
-| Platform formats (Claude Code, Copilot, Cursor, Antigravity, Codex, Gemini CLI, OpenCode, Hermes) | `@references/commands/platforms/` | — |
-
-Templates: `review-checklist`, `parameterized-directive`, `isolated-subtask`, `sequential-workflow`, `scripted-workflow.js`.
+| Skill vs Agent vs Command vs Rule vs Hook | `../agent-skills/references/artifact-decision-matrix.md` | — |
+| Discovery matrix, placeholders & platform deltas (8 platforms) | `@references/commands.md` | `templates/commands/scripted-workflow.js` |
 
 ## Black-Box Validator
 
 | Script | Invocation | Run when |
 |---|---|---|
-| `@scripts/validate_commands.py` | `python3 <skill-dir>/scripts/validate_commands.py <command-path>` | Creating or editing `.prompt.md` / slash commands; checks frontmatter, placeholders, shell pre-exec safety (exit `0`/`1`) |
+| `@scripts/validate_commands.py` | `python3 <skill-dir>/scripts/validate_commands.py <command-path>` | Creating or editing `.prompt.md`, slash commands, `.toml`, or `.js` workflows; checks frontmatter, filename, and shell pre-exec safety (exit `0`/`1`) |
 
 Related skills: `agent-skills`, `agent-subagents`, `agent-rules`, `agent-hooks`, `agent-prompts`.

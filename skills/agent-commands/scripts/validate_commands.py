@@ -1,36 +1,38 @@
 #!/usr/bin/env python3
-"""validate.py - Validate slash commands, prompt templates, and workflow files.
+"""validate_commands.py - Validate slash commands, TOML prompts, and JS workflows.
 
-Purpose: Validate command definition files (*.md, *.prompt.md, *.toml)
-across supported platforms (Claude Code, Google Antigravity, Copilot/VS Code,
-Cursor, OpenCode, Codex).
+Supports Markdown (*.md, *.prompt.md), Gemini CLI TOML (*.toml), and Claude Code
+scripted JS workflows (*.js).
 
 Checks performed:
-  - Frontmatter delimited by '---' and parses as valid YAML (or valid TOML for .toml files)
-  - `description`: present and non-empty
-  - Command identifier (filename stem) matches lowercase hyphen-separated convention
-  - Parameter placeholders follow recognized syntax ($ARGUMENTS, $1..$n, ${input:...}, {{args}})
-  - Pre-execution shell commands (!`...`) are read-only and safe from destructive tokens
-  - Body / instructions present and non-empty
+  - Filename matches lowercase hyphen-separated convention (optional .prompt suffix)
+  - Valid YAML frontmatter (.md), TOML (.toml), or JS workflow exports (.js)
+  - Non-empty `description` and non-empty body / prompt instructions
+  - Pre-execution shell safety for !`...` and line-start OpenCode !<cmd>:
+    blocks destructive commands and unquoted user arg interpolation
 
 Usage:
-    ./validate.py <path-to-command-or-dir> [<path> ...]
-    ./validate.py --self-test
+    python3 validate_commands.py <path-to-command-or-dir> [...]
+    python3 validate_commands.py --self-test
 """
 
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import sys
-import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any
 
 NAME_RE = re.compile(r"^[a-z0-9]+(-[a-z0-9]+)*(\.prompt)?$")
-DANGEROUS_SHELL_RE = re.compile(r"\b(rm\s+-[rf]{1,2}|git\s+push\s+--force|mkfs|dd\s+if=|drop\s+database|drop\s+table)\b", re.I)
-PRE_EXEC_SHELL_RE = re.compile(r"!`([^`]+)`")
+DANGEROUS_SHELL_RE = re.compile(
+    r"\b(rm\s+-[rf]{1,2}|git\s+push\s+(?:.*--force|-f)|mkfs|dd\s+if=|drop\s+database|drop\s+table)\b",
+    re.I,
+)
+PRE_EXEC_BACKTICK_RE = re.compile(r"!`([^`]+)`")
+PRE_EXEC_LINE_RE = re.compile(r"^\s*!(?![`\[])(.+)$", re.M)
+UNQUOTED_ARG_RE = re.compile(r"(?<!['\"])(?:\$ARGUMENTS|\$[1-9]|\{\{args\}\})(?!['\"])")
+JS_WORKFLOW_RE = re.compile(r"\b(?:agent\s*\(|pipeline\s*\(|parallel\s*\(|export\s+const\s+meta\b)")
 
 try:
     import yaml as _yaml
@@ -46,11 +48,10 @@ except ImportError:
         _toml = None
 
 
-def _parse_flat_yaml(text: str) -> Dict[str, Any]:
-    """Fallback minimal YAML parser for flat command frontmatter."""
-    data: Dict[str, Any] = {}
-    lines = text.splitlines()
-    for line in lines:
+def _parse_flat_yaml(text: str) -> dict[str, Any]:
+    """Minimal YAML parser fallback for flat command frontmatter."""
+    data: dict[str, Any] = {}
+    for line in text.splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -63,48 +64,59 @@ def _parse_flat_yaml(text: str) -> Dict[str, Any]:
     return data
 
 
-def split_command_file(path: Path) -> Tuple[Dict[str, Any], str]:
-    """Split command file into frontmatter metadata and prompt body."""
+def _parse_basic_toml(text: str) -> dict[str, Any]:
+    """Basic fallback TOML parser for key = value and triple-quoted strings."""
+    data: dict[str, Any] = {}
+    m_desc = re.search(r'^description\s*=\s*(["\'])(.*?)\1', text, re.M)
+    if m_desc:
+        data["description"] = m_desc.group(2)
+    m_prompt_ml = re.search(r'^prompt\s*=\s*("""|\'\'\')(.*?)\1', text, re.M | re.S)
+    if m_prompt_ml:
+        data["prompt"] = m_prompt_ml.group(2).strip()
+    else:
+        m_prompt = re.search(r'^prompt\s*=\s*(["\'])(.*?)\1', text, re.M)
+        if m_prompt:
+            data["prompt"] = m_prompt.group(2)
+    return data
+
+
+def split_command_file(path: Path) -> tuple[dict[str, Any], str]:
+    """Split command file into metadata dict and prompt body."""
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".toml":
-        if _toml:
+        if _toml is not None:
             data = _toml.loads(text)
-            body = data.get("prompt", "")
-            return data, body
-        else:
-            # Basic fallback
-            return {"description": "parsed-toml"}, text
+            return data, str(data.get("prompt", ""))
+        data = _parse_basic_toml(text)
+        return data, str(data.get("prompt", ""))
 
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return {}, text
 
-    end_idx = -1
-    for i in range(1, len(lines)):
-        if lines[i].strip() == "---":
-            end_idx = i
-            break
-
+    end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), -1)
     if end_idx == -1:
         raise ValueError("unclosed frontmatter: missing closing '---'")
 
     fm_text = "\n".join(lines[1:end_idx])
-    body = "\n".join(lines[end_idx + 1:]).strip()
+    body = "\n".join(lines[end_idx + 1 :]).strip()
 
-    if _yaml:
+    if _yaml is not None:
         try:
             meta = _yaml.safe_load(fm_text) or {}
         except Exception as e:
             raise ValueError(f"YAML parse error: {e}") from e
+        if not isinstance(meta, dict):
+            raise ValueError("frontmatter must be a mapping")
     else:
         meta = _parse_flat_yaml(fm_text)
 
     return meta, body
 
 
-def validate_command_file(path: Path) -> List[Tuple[str, str, str]]:
-    """Validate a single command file. Return list of (check, status, detail)."""
-    results: List[Tuple[str, str, str]] = []
+def validate_command_file(path: str | Path) -> list[tuple[str, str, str]]:
+    """Validate a single command or JS workflow file."""
+    results: list[tuple[str, str, str]] = []
 
     def add(check: str, status: str, detail: str = "") -> None:
         results.append((check, status, detail))
@@ -113,16 +125,21 @@ def validate_command_file(path: Path) -> List[Tuple[str, str, str]]:
     if not path.is_file():
         return [("file-exists", "FAIL", f"file not found: {path}")]
 
-    # 1. Filename format
-    stem = path.stem
-    if stem.endswith(".prompt"):
-        stem = stem[:-7]
-    if NAME_RE.match(path.name.split(".")[0]):
+    if NAME_RE.match(path.stem):
         add("filename-format", "PASS")
     else:
         add("filename-format", "FAIL", f"'{path.name}' is not lowercase hyphen-separated")
 
-    # 2. Parse frontmatter / body
+    if path.suffix == ".js":
+        content = path.read_text(encoding="utf-8").strip()
+        if not content:
+            add("js-workflow", "FAIL", "workflow file is empty")
+        elif JS_WORKFLOW_RE.search(content):
+            add("js-workflow", "PASS")
+        else:
+            add("js-workflow", "FAIL", "missing workflow primitives (meta, agent(), pipeline(), or parallel())")
+        return results
+
     try:
         meta, body = split_command_file(path)
         add("frontmatter-syntax", "PASS")
@@ -130,106 +147,76 @@ def validate_command_file(path: Path) -> List[Tuple[str, str, str]]:
         add("frontmatter-syntax", "FAIL", str(e))
         return results
 
-    # 3. Description check
     desc = meta.get("description")
     if desc and str(desc).strip():
         add("description-present", "PASS")
     else:
         add("description-present", "FAIL", "missing or empty 'description'")
 
-    # 4. Body non-empty
     if body and body.strip():
         add("body-instructions", "PASS")
     else:
         add("body-instructions", "FAIL", "command body / instructions is empty")
 
-    # 5. Pre-execution shell command safety
-    dangerous_cmds = []
-    for match in PRE_EXEC_SHELL_RE.findall(body):
-        if DANGEROUS_SHELL_RE.search(match):
-            dangerous_cmds.append(match)
-
-    if dangerous_cmds:
-        add("shell-safety", "FAIL", f"dangerous mutating command in !`...`: {', '.join(dangerous_cmds)}")
+    pre_exec_cmds = PRE_EXEC_BACKTICK_RE.findall(body) + PRE_EXEC_LINE_RE.findall(body)
+    dangerous = [cmd.strip() for cmd in pre_exec_cmds if DANGEROUS_SHELL_RE.search(cmd)]
+    unsafe_interp = [cmd.strip() for cmd in pre_exec_cmds if UNQUOTED_ARG_RE.search(cmd)]
+    if dangerous:
+        add("shell-safety", "FAIL", f"dangerous command in pre-exec: {', '.join(dangerous)}")
+    elif unsafe_interp:
+        add("shell-safety", "FAIL", f"unquoted user argument in pre-exec: {', '.join(unsafe_interp)}")
     else:
         add("shell-safety", "PASS")
 
     return results
 
 
+_IN_SELF_TEST = False
+
+
 def run_self_tests() -> int:
-    """Execute built-in test suite for command validation."""
-    print("self-test")
-    failed = 0
+    """Run scripts/tests/test_validate_commands.py as the built-in self-test."""
+    global _IN_SELF_TEST
+    if _IN_SELF_TEST:
+        return 0
+    import unittest
 
-    with tempfile.TemporaryDirectory() as td:
-        tmp = Path(td)
-
-        # 1. Valid command
-        c1 = tmp / "clean-branch.prompt.md"
-        c1.write_text("---\ndescription: Delete merged local git branches\nargument-hint: [target-branch]\n---\nDelete all branches merged into $1.")
-        res1 = validate_command_file(c1)
-        if all(s == "PASS" for _, s, _ in res1):
-            print("  valid-command : PASS")
-        else:
-            print("  valid-command : FAIL")
-            failed += 1
-
-        # 2. Missing description
-        c2 = tmp / "missing-desc.md"
-        c2.write_text("---\nargument-hint: none\n---\nRun audit.")
-        res2 = validate_command_file(c2)
-        if any(c == "description-present" and s == "FAIL" for c, s, _ in res2):
-            print("  missing-description-caught : PASS")
-        else:
-            print("  missing-description-caught : FAIL")
-            failed += 1
-
-        # 3. Dangerous pre-exec shell command
-        c3 = tmp / "dangerous-cmd.md"
-        c3.write_text("---\ndescription: Dangerous command\n---\nRun this: !`rm -rf /` to clean disk.")
-        res3 = validate_command_file(c3)
-        if any(c == "shell-safety" and s == "FAIL" for c, s, _ in res3):
-            print("  dangerous-shell-caught : PASS")
-        else:
-            print("  dangerous-shell-caught : FAIL")
-            failed += 1
-
-        # 4. Bad filename casing
-        c4 = tmp / "BadCasing_Command.md"
-        c4.write_text("---\ndescription: Valid\n---\nValid body.")
-        res4 = validate_command_file(c4)
-        if any(c == "filename-format" and s == "FAIL" for c, s, _ in res4):
-            print("  bad-casing-caught : PASS")
-        else:
-            print("  bad-casing-caught : FAIL")
-            failed += 1
-
-    print(f"  result : {'PASS' if failed == 0 else 'FAIL'}")
-    return 1 if failed > 0 else 0
+    tests_dir = Path(__file__).resolve().parent / "tests"
+    _IN_SELF_TEST = True
+    try:
+        suite = unittest.TestLoader().discover(str(tests_dir), pattern="test_validate_commands.py")
+        result = unittest.TextTestRunner(verbosity=0).run(suite)
+    finally:
+        _IN_SELF_TEST = False
+    ok = result.wasSuccessful() and result.testsRun > 0
+    print(f"self-test : {'PASS' if ok else 'FAIL'} ({result.testsRun} tests)")
+    return 0 if ok else 1
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Validate slash command definitions.")
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Validate slash command and JS workflow definitions.")
     parser.add_argument("--self-test", action="store_true", help="Run self-tests and exit")
     parser.add_argument("paths", nargs="*", help="Command files or directories to validate")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.self_test:
-        sys.exit(run_self_tests())
+        return run_self_tests()
 
     if not args.paths:
         parser.print_help()
-        sys.exit(1)
+        return 1
 
     has_fail = False
     for p_str in args.paths:
         p = Path(p_str)
-        targets = []
         if p.is_dir():
-            targets = [f for f in p.rglob("*") if f.is_file() and f.suffix in (".md", ".toml")]
+            targets = sorted(f for f in p.rglob("*") if f.is_file() and f.suffix in (".md", ".toml", ".js"))
         elif p.is_file():
             targets = [p]
+        else:
+            print(f"Error: path not found: {p}", file=sys.stderr)
+            has_fail = True
+            continue
 
         for target in targets:
             print(str(target))
@@ -242,8 +229,8 @@ def main() -> None:
             overall = "FAIL" if any(s == "FAIL" for _, s, _ in res) else "PASS"
             print(f"  result : {overall}")
 
-    sys.exit(1 if has_fail else 0)
+    return 1 if has_fail else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

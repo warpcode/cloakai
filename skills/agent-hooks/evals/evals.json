@@ -17,7 +17,7 @@
       "id": 1,
       "name": "create-security-gate",
       "prompt": "Create a PreToolUse hook that blocks destructive shell commands for Claude Code.",
-      "expected_output": "A hook config based on templates/hooks/security-gate.json with a matcher and blocking handler, validated with validate_hooks.py.",
+      "expected_output": "A hook config following references/hooks.md with a matcher and blocking handler, validated with validate_hooks.py.",
       "files": [],
       "assertions": [
         "Uses a PreToolUse event with a Bash matcher",
@@ -29,7 +29,7 @@
       "id": 2,
       "name": "stop-verifier",
       "prompt": "Make the agent run the test suite before it may finish.",
-      "expected_output": "A Stop hook based on stop-verifier.json that blocks completion on failure.",
+      "expected_output": "A Stop hook following references/hooks.md that blocks completion on failure.",
       "files": [],
       "assertions": [
         "Uses a Stop event",

@@ -55,12 +55,9 @@ DO NOT SHIP
   on large tables (Confidence: Medium). Otherwise recommend it.
 - Anything that changes results, ordering, or error behaviour.
 
-STACK HINTS (use only what applies to this repo; delete the rest before pasting)
-- PHP/Laravel/Symfony-style: eager loading (with/load, joins), chunk/cursor for large sets,
-  avoid per-row queries in resources/transformers, avoid unserialize/heavy reflection per request.
-- Vue/Vite/Webpack: dynamic import() for routes, tree-shakeable imports, avoid
-  deep reactive on large static data (shallowRef/markRaw) only when profiled.
-- MySQL: check composite index column order, covering indexes, EXPLAIN type=ALL on large tables.
+STACK DISCOVERY
+Inspect the repo's actual language, framework, ORM, bundler, CI config, and database
+engine before checking for N+1 queries, lazy loading, bundle splitting, or index gaps.
 
 FINAL MESSAGE
 PR link (if any), the measured or estimated impact, and a "Recommended but not done" list

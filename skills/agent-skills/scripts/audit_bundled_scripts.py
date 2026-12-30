@@ -74,26 +74,85 @@ def get_bundled_scripts(skill_dir: Path) -> List[Path]:
 
 
 def check_skill_references(skill_dir: Path, script_name: str) -> bool:
-    """Check if script is referenced in SKILL.md or reference markdown files."""
+    """Check if script is referenced in SKILL.md, references/**/*.md, or workflows/**/*.md."""
+    candidates: List[Path] = []
     skill_md = skill_dir / "SKILL.md"
     if skill_md.is_file():
+        candidates.append(skill_md)
+    for subdir in ("references", "workflows"):
+        d = skill_dir / subdir
+        if d.is_dir():
+            candidates.extend(p for p in sorted(d.rglob("*.md")) if p.is_file())
+    for doc in candidates:
         try:
-            content = skill_md.read_text(encoding="utf-8", errors="replace")
-            if script_name in content:
+            if script_name in doc.read_text(encoding="utf-8", errors="replace"):
                 return True
         except Exception:
             pass
-
-    # Check references directory
-    ref_dir = skill_dir / "references"
-    if ref_dir.is_dir():
-        for r in ref_dir.glob("*.md"):
-            try:
-                if script_name in r.read_text(encoding="utf-8", errors="replace"):
-                    return True
-            except Exception:
-                pass
     return False
+
+
+def _query_search_tools(script_names: List[str], sessions: int, scan_all: bool) -> Dict[str, Any]:
+    """Run ai-conversation-review's search_tools.py once and return parsed JSON."""
+    search_tools_bin = find_search_tools_script()
+    if not search_tools_bin:
+        raise RuntimeError("Could not find search_tools.py in ai-conversation-review skill.")
+
+    cmd = [
+        sys.executable,
+        str(search_tools_bin),
+        "--scripts", ",".join(script_names),
+        "--json",
+    ]
+    cmd.append("--all" if scan_all else "--sessions")
+    if not scan_all:
+        cmd.append(str(sessions))
+
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"search_tools.py failed:\n{proc.stderr}")
+
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise RuntimeError(f"Failed to parse search_tools.py output: {e}\n{proc.stdout}")
+
+
+def _classify_scripts(
+    skill_dir: Path, scripts: List[Path], results: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Classify each bundled script as ACTIVE, LOW_USAGE, NEVER_USED, or ORPHAN."""
+    audit_report: Dict[str, Any] = {}
+    for s_path in scripts:
+        s_name = s_path.name
+        s_data = results.get(s_name, {})
+        invocations = s_data.get("invocations", 0)
+        in_docs = check_skill_references(skill_dir, s_name)
+
+        if invocations >= 5:
+            status = "ACTIVE"
+            recommendation = "Keep (frequently invoked in agent workflows)"
+        elif invocations > 0:
+            status = "LOW_USAGE"
+            recommendation = "Consider consolidating into a composite script to reduce tool round-trips"
+        elif in_docs:
+            status = "NEVER_USED"
+            recommendation = "Documented but never invoked; evaluate utility or consider removal"
+        else:
+            status = "ORPHAN"
+            recommendation = "Undocumented and never invoked; strong candidate for removal (dead code)"
+
+        audit_report[s_name] = {
+            "path": str(s_path.relative_to(skill_dir)),
+            "invocations": invocations,
+            "sessions": s_data.get("sessions", 0),
+            "in_documentation": in_docs,
+            "status": status,
+            "last_seen": s_data.get("last_seen"),
+            "recommendation": recommendation,
+            "samples": s_data.get("samples", []),
+        }
+    return audit_report
 
 
 def audit_skill_scripts(
@@ -113,75 +172,14 @@ def audit_skill_scripts(
             "verdict": "NO_SCRIPTS",
         }
 
-    search_tools_bin = find_search_tools_script()
-    if not search_tools_bin:
-        raise RuntimeError("Could not find search_tools.py in ai-conversation-review skill.")
-
-    script_names = [s.name for s in scripts]
-    cmd = [
-        sys.executable,
-        str(search_tools_bin),
-        "--scripts", ",".join(script_names),
-        "--json",
-    ]
-    if scan_all:
-        cmd.append("--all")
-    else:
-        cmd.extend(["--sessions", str(sessions)])
-
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"search_tools.py failed:\n{proc.stderr}")
-
-    try:
-        data = json.loads(proc.stdout)
-    except json.JSONDecodeError as e:
-        raise RuntimeError(f"Failed to parse search_tools.py output: {e}\n{proc.stdout}")
-
-    results = data.get("results", {})
-    audit_report: Dict[str, Any] = {}
-
-    for s_path in scripts:
-        s_name = s_path.name
-        s_data = results.get(s_name, {})
-        invocations = s_data.get("invocations", 0)
-        sess_count = s_data.get("sessions", 0)
-        last_seen = s_data.get("last_seen")
-        samples = s_data.get("samples", [])
-        in_docs = check_skill_references(skill_dir, s_name)
-
-        if invocations >= 5:
-            status = "ACTIVE"
-            recommendation = "Keep (frequently invoked in agent workflows)"
-        elif invocations > 0:
-            status = "LOW_USAGE"
-            recommendation = "Consider consolidating into a composite script to reduce tool round-trips"
-        else:
-            if in_docs:
-                status = "NEVER_USED"
-                recommendation = "Documented but never invoked; evaluate utility or consider removal"
-            else:
-                status = "ORPHAN"
-                recommendation = "Undocumented and never invoked; strong candidate for removal (dead code)"
-
-        audit_report[s_name] = {
-            "path": str(s_path.relative_to(skill_dir)),
-            "invocations": invocations,
-            "sessions": sess_count,
-            "in_documentation": in_docs,
-            "status": status,
-            "last_seen": last_seen,
-            "recommendation": recommendation,
-            "samples": samples,
-        }
-
+    data = _query_search_tools([s.name for s in scripts], sessions=sessions, scan_all=scan_all)
     return {
         "skill": skill_dir.name,
         "skill_path": str(skill_dir),
         "scripts_count": len(scripts),
         "scanned_sessions": data.get("scanned_sessions", sessions),
         "matched_sessions": data.get("matched_sessions", 0),
-        "scripts": audit_report,
+        "scripts": _classify_scripts(skill_dir, scripts, data.get("results", {})),
     }
 
 
@@ -192,15 +190,12 @@ def audit_multiple_skills(
 ) -> Dict[str, Any]:
     """Audit empirical usage of multiple skills' bundled scripts in a single batch query."""
     skill_dirs = [d.resolve() for d in skill_dirs]
-    all_scripts: List[Tuple[Path, Path]] = []  # (skill_dir, script_path)
-    for sd in skill_dirs:
-        for s in get_bundled_scripts(sd):
-            all_scripts.append((sd, s))
+    per_skill = {sd: get_bundled_scripts(sd) for sd in skill_dirs}
+    all_script_names = sorted({s.name for scripts in per_skill.values() for s in scripts})
 
-    if not all_scripts:
-        reports = {}
-        for sd in skill_dirs:
-            reports[sd.name] = {
+    if not all_script_names:
+        reports = {
+            sd.name: {
                 "skill": sd.name,
                 "skill_path": str(sd),
                 "scripts_count": 0,
@@ -209,86 +204,27 @@ def audit_multiple_skills(
                 "scripts": {},
                 "verdict": "NO_SCRIPTS",
             }
+            for sd in skill_dirs
+        }
         return {"skills": reports, "total_skills": len(skill_dirs), "total_scripts": 0}
 
-    search_tools_bin = find_search_tools_script()
-    if not search_tools_bin:
-        raise RuntimeError("Could not find search_tools.py in ai-conversation-review skill.")
-
-    script_names = sorted(list({s.name for _, s in all_scripts}))
-    cmd = [
-        sys.executable,
-        str(search_tools_bin),
-        "--scripts", ",".join(script_names),
-        "--json",
-    ]
-    if scan_all:
-        cmd.append("--all")
-    else:
-        cmd.extend(["--sessions", str(sessions)])
-
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    if proc.returncode != 0:
-        raise RuntimeError(f"search_tools.py failed:\n{proc.stderr}")
-
-    try:
-        data = json.loads(proc.stdout)
-    except json.JSONDecodeError as e:
-        raise RuntimeError(f"Failed to parse search_tools.py output: {e}\n{proc.stdout}")
-
+    data = _query_search_tools(all_script_names, sessions=sessions, scan_all=scan_all)
     results = data.get("results", {})
-    reports: Dict[str, Any] = {}
-
-    for sd in skill_dirs:
-        scripts = get_bundled_scripts(sd)
-        audit_report: Dict[str, Any] = {}
-        for s_path in scripts:
-            s_name = s_path.name
-            s_data = results.get(s_name, {})
-            invocations = s_data.get("invocations", 0)
-            sess_count = s_data.get("sessions", 0)
-            last_seen = s_data.get("last_seen")
-            samples = s_data.get("samples", [])
-            in_docs = check_skill_references(sd, s_name)
-
-            if invocations >= 5:
-                status = "ACTIVE"
-                recommendation = "Keep (frequently invoked in agent workflows)"
-            elif invocations > 0:
-                status = "LOW_USAGE"
-                recommendation = "Consider consolidating into a composite script to reduce tool round-trips"
-            else:
-                if in_docs:
-                    status = "NEVER_USED"
-                    recommendation = "Documented but never invoked; evaluate utility or consider removal"
-                else:
-                    status = "ORPHAN"
-                    recommendation = "Undocumented and never invoked; strong candidate for removal (dead code)"
-
-            audit_report[s_name] = {
-                "path": str(s_path.relative_to(sd)),
-                "invocations": invocations,
-                "sessions": sess_count,
-                "in_documentation": in_docs,
-                "status": status,
-                "last_seen": last_seen,
-                "recommendation": recommendation,
-                "samples": samples,
-            }
-
-        reports[sd.name] = {
+    reports = {
+        sd.name: {
             "skill": sd.name,
             "skill_path": str(sd),
             "scripts_count": len(scripts),
             "scanned_sessions": data.get("scanned_sessions", sessions),
             "matched_sessions": data.get("matched_sessions", 0),
-            "scripts": audit_report,
+            "scripts": _classify_scripts(sd, scripts, results),
         }
-
+        for sd, scripts in per_skill.items()
+    }
     return {
         "skills": reports,
         "total_skills": len(skill_dirs),
-        "total_scripts": len(all_scripts),
+        "total_scripts": sum(len(s) for s in per_skill.values()),
         "scanned_sessions": data.get("scanned_sessions", sessions),
     }
 

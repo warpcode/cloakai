@@ -106,24 +106,9 @@ def validate_eval_schema(skill_dir: Path) -> dict:
         evals = data.get("evals") or []
         if isinstance(evals, list):
             eval_count = len(evals)
-            for idx, item in enumerate(evals):
-                if not isinstance(item, dict):
-                    continue
-                files = item.get("files")
-                if files is not None:
-                    if not isinstance(files, list):
-                        errors.append(f"evals[{idx}].files must be a list")
-                    else:
-                        for f in files:
-                            if not isinstance(f, str) or not f.strip() or f.strip() in (".", "./") or Path(f).is_absolute():
-                                errors.append(f"evals[{idx}].files invalid or missing path: {f!r}")
-                                continue
-                            resolved = (skill_dir / f).resolve()
-                            if not resolved.is_relative_to(skill_dir) or resolved == skill_dir or not resolved.exists():
-                                errors.append(f"evals[{idx}].files invalid or missing path: {f!r}")
         triggers = data.get("triggers") or []
         if isinstance(triggers, list):
-            for idx, trig in enumerate(triggers):
+            for trig in triggers:
                 if not isinstance(trig, dict):
                     continue
                 st = trig.get("should_trigger")
@@ -131,9 +116,6 @@ def validate_eval_schema(skill_dir: Path) -> dict:
                     trigger_pos += 1
                 elif st is False:
                     trigger_neg += 1
-                    exp_skill = trig.get("expected_skill")
-                    if exp_skill == skill_name:
-                        errors.append(f"triggers[{idx}] negative query sets expected_skill to {skill_name!r}")
 
     return {
         "skill": skill_dir.name,
@@ -471,67 +453,26 @@ def build_task_manifests(skill_dir: Path) -> dict:
     }
 
 
+_IN_SELF_TEST = False
+
+
 def _self_test() -> int:
-    with tempfile.TemporaryDirectory() as tmp:
-        root = Path(tmp)
-        s1 = root / "alpha-skill"
-        (s1 / "workflows").mkdir(parents=True)
-        (s1 / "evals").mkdir(parents=True)
-        (s1 / "SKILL.md").write_text(
-            "---\nname: alpha-skill\ndescription: Alpha skill. Use when running alpha checks.\n---\n"
-            "# Alpha\nSee `@workflows/check.md`.\n"
-        )
-        (s1 / "workflows" / "check.md").write_text("# Check\nRun check.\n")
-        triggers = [{"query": f"alpha check {i}", "should_trigger": True, "expected_workflow": "workflows/check.md"} for i in range(5)]
-        triggers += [{"query": f"beta task {i}", "should_trigger": False, "expected_skill": "beta-skill"} for i in range(5)]
-        evals = [
-            {
-                "id": i,
-                "name": f"alpha-case-{i}",
-                "workflow": "workflows/check.md",
-                "prompt": f"Run alpha check {i}",
-                "expected_output": "Alpha report",
-                "assertions": ["Reports pass/fail"],
-            }
-            for i in range(3)
-        ]
-        (s1 / "evals" / "evals.json").write_text(json.dumps({"skill_name": "alpha-skill", "triggers": triggers, "evals": evals}))
+    """Run scripts/tests/test_evals.py as the built-in self-test."""
+    global _IN_SELF_TEST
+    if _IN_SELF_TEST:
+        return 0
+    import unittest
 
-        s2 = root / "beta-skill"
-        s2.mkdir()
-        (s2 / "SKILL.md").write_text("---\nname: beta-skill\ndescription: Beta skill. Use when doing beta tasks.\n---\n# Beta\n")
-
-        schema_res = validate_eval_schema(s1)
-        assert schema_res["ok"], schema_res
-
-        trig_res = run_trigger_eval(s1, root, runner="dry-run")
-        assert trig_res["ok"] and trig_res["catalog_size"] == 2 and trig_res["total_queries"] == 10, trig_res
-
-        scored = score_trigger_predictions(
-            triggers,
-            [["alpha-skill"]] * 5 + [["beta-skill"]] * 5,
-            "alpha-skill",
-        )
-        assert scored["recall"] == 1.0 and scored["false_positive_rate"] == 0.0, scored
-
-        task_res = build_task_manifests(s1)
-        assert task_res["ok"] and task_res["eval_count"] == 3, task_res
-
-        grade_dir = root / "iter-1"
-        for variant, passed in (("with_skill", True), ("without_skill", False)):
-            d = grade_dir / "eval-0-alpha-case-0" / variant
-            d.mkdir(parents=True)
-            (d / "grading.json").write_text(json.dumps({
-                "run_id": f"eval-0-{variant}",
-                "expectations": [{"text": "Reports pass/fail", "passed": passed, "evidence": "ok"}],
-            }))
-            (d / "timing.json").write_text(json.dumps({"total_tokens": 1000, "duration_ms": 2000}))
-
-        bench = aggregate_grade_dir(grade_dir, "alpha-skill")
-        assert bench["ok"] and bench["delta_pass_rate"] == 1.0, bench
-
-    print("self-test : PASS")
-    return 0
+    tests_dir = Path(__file__).resolve().parent / "tests"
+    _IN_SELF_TEST = True
+    try:
+        suite = unittest.TestLoader().discover(str(tests_dir), pattern="test_evals.py")
+        result = unittest.TextTestRunner(verbosity=0).run(suite)
+    finally:
+        _IN_SELF_TEST = False
+    ok = result.wasSuccessful() and result.testsRun > 0
+    print(f"self-test : {'PASS' if ok else 'FAIL'} ({result.testsRun} tests)")
+    return 0 if ok else 1
 
 
 def main(argv=None) -> int:

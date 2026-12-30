@@ -557,6 +557,18 @@ def _check_evals(skill_dir, skill_name, strict_evals=False):
                 fails.append(f"evals[{idx}].workflow {wf_ref!r} must be a canonical path under workflows/")
             else:
                 eval_wfs.add(wf_ref)
+        files = item.get("files")
+        if files is not None:
+            if not isinstance(files, list):
+                fails.append(f"evals[{idx}].files must be a list")
+            else:
+                for f in files:
+                    if not isinstance(f, str) or not f.strip() or f.strip() in (".", "./") or Path(f).is_absolute():
+                        fails.append(f"evals[{idx}].files invalid or missing path: {f!r}")
+                        continue
+                    resolved = (skill_dir / f).resolve()
+                    if not resolved.is_relative_to(skill_dir) or resolved == skill_dir or not resolved.exists():
+                        fails.append(f"evals[{idx}].files invalid or missing path: {f!r}")
 
     triggers = data.get("triggers")
     trig_wfs = set()
@@ -582,6 +594,8 @@ def _check_evals(skill_dir, skill_name, strict_evals=False):
                 pos += 1
             else:
                 neg += 1
+                if t.get("expected_skill") == skill_name:
+                    fails.append(f"triggers[{idx}] negative query sets expected_skill to {skill_name!r}")
             ewf = t.get("expected_workflow")
             if ewf is not None:
                 if not isinstance(ewf, str) or ewf not in wf_set:
@@ -717,250 +731,26 @@ def _check_bundled_script_usage(skill_dir, sessions=200):
         )
 
 
+_IN_SELF_TEST = False
+
+
 def _self_test():
-    """Run each assertion as a named check, reported like main() output."""
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
+    """Run scripts/tests/test_validate_skills.py as the built-in self-test."""
+    global _IN_SELF_TEST
+    if _IN_SELF_TEST:
+        return 0
+    import unittest
 
-        good = tmp / "my-skill"
-        (good / "references").mkdir(parents=True)
-        (good / "references" / "deep.md").write_text("# deep\n" + "x\n" * 10)
-        (good / "scripts").mkdir()
-        (good / "scripts" / "helper.py").write_text("print('hi')\n")
-        (good / "SKILL.md").write_text(
-            "---\n"
-            "name: my-skill\n"
-            "description: >\n"
-            "  Does a thing. Use when the user asks to do the thing,\n"
-            "  says \"do the thing\", or needs thing automation.\n"
-            "---\n"
-            "# My skill\n"
-            "Read references/deep.md for details.\n"
-        )
-
-        loopy = tmp / "loopy-skill"
-        loopy.mkdir()
-        (loopy / "SKILL.md").write_text(
-            "---\n"
-            "name: loopy-skill\n"
-            "description: >\n"
-            "  Does a thing. Use when the user asks to do the thing.\n"
-            "---\n"
-            "# Loopy\n"
-            "Run this:\n"
-            "for f in $(git diff --name-only); do\n"
-            "  git show origin/main:$f | git hash-object --stdin\n"
-            "done\n"
-        )
-
-        chainy = tmp / "chainy-skill"
-        chainy.mkdir()
-        (chainy / "SKILL.md").write_text(
-            "---\n"
-            "name: chainy-skill\n"
-            "description: >\n"
-            "  Does a thing. Use when the user asks to do the thing.\n"
-            "---\n"
-            "# Chainy\n"
-            "1. Run gh pr view 42 --json title\n"
-            "2. Run gh pr checks 42\n"
-            "3. Compare the two results.\n"
-        )
-
-        fenced = tmp / "fenced-skill"
-        fenced.mkdir()
-        (fenced / "SKILL.md").write_text(
-            "---\n"
-            "name: fenced-skill\n"
-            "description: >\n"
-            "  Does a thing. Use when the user asks to do the thing.\n"
-            "---\n"
-            "# Fenced\n"
-            "Never do this:\n"
-            "```bash\n"
-            "for f in a b; do gh pr view $f; done\n"
-            "gh pr view 1 --json x\n"
-            "gh pr view 2 --json x\n"
-            "```\n"
-            "Use the bundle instead.\n"
-        )
-
-        def scriptability_of(d):
-            """Return the finding strings for a skill dir (test helper)."""
-            _, body = split_skill_md(Path(d) / "SKILL.md")
-            return [
-                detail
-                for _, status, detail in _check_scriptability(body)
-                if status == "WARN"
-            ]
-
-        bad = tmp / "Bad_Name"
-        bad.mkdir()
-        (bad / "SKILL.md").write_text(
-            "---\n"
-            "name: other-name\n"
-            "---\n"
-            "See templates/nope.md.\n"
-        )
-
-        def no_fails(results):
-            problems = [f"{c}: {m}" for c, s, m in results if s == "FAIL"]
-            assert not problems, "; ".join(problems)
-
-        def failing_check(results, check, needle=""):
-            msg = {c: m for c, s, m in results if s == "FAIL"}.get(check)
-            assert msg is not None, f"expected FAIL for {check}"
-            assert needle in msg, f"{check}: {msg!r} lacks {needle!r}"
-
-        def no_fails_relative_dot():
-            old = os.getcwd()
-            try:
-                os.chdir(good)
-                no_fails(validate_skill("."))
-            finally:
-                os.chdir(old)
-
-        checks = [
-            ("good-skill-all-pass", lambda: no_fails(validate_skill(good))),
-            ("relative-cwd-path", no_fails_relative_dot),
-            ("bad-skill-name-mismatch",
-             lambda: failing_check(validate_skill(bad), "name-matches-folder",
-                                   "folder name")),
-            ("bad-skill-description-missing",
-             lambda: failing_check(validate_skill(bad), "description-length")),
-            ("bad-skill-resource-missing",
-             lambda: failing_check(validate_skill(bad), "resources-exist",
-                                   "templates/nope.md")),
-            ("flat-yaml-plain-scalar",
-             lambda: _expect(_parse_flat_yaml("a: 1") == {"a": "1"})),
-            ("flat-yaml-block-scalars",
-             lambda: _expect(
-                 _parse_flat_yaml("a: >\n  x\n  y\nb: |\n  l1\n  l2\nc: \"q\"\n")
-                 == {"a": "x y", "b": "l1\nl2", "c": "q"})),
-            ("strip-fenced-blocks",
-             lambda: _expect(strip_fenced_blocks(
-                 ["```", "templates/x.md", "```", "ok"]) == ["ok"])),
-            ("scriptability-clean-skill",
-             lambda: _expect(scriptability_of(good) == [])),
-            ("scriptability-detects-loop",
-             lambda: _expect(any("shell loop" in f for f in scriptability_of(loopy)))),
-            ("scriptability-detects-chain",
-             lambda: _expect(any("documented instruction lines" in f
-                                 for f in scriptability_of(chainy)))),
-            ("scriptability-ignores-fenced-code",
-             lambda: _expect(scriptability_of(fenced) == [])),
-            ("scriptability-ignores-prohibitions",
-             lambda: _expect(_scriptability_findings(
-                 ["Never write a python3 -c heredoc inline.",
-                  "Use the bundle instead of hand-rolling the loop.",
-                  "Anti-pattern: for f in a; do gh pr view $f; done"]) == [])),
-            ("scriptability-flags-inline-py",
-             lambda: _expect(any("inline python3 -c" in f
-                                 for f in _scriptability_findings(
-                                     ["Run python3 -c \"import json\" to parse."])))),
-            ("scriptability-flags-loop-not-prose-for",
-             lambda: _expect(any("shell loop" in f
-                                 for f in _scriptability_findings(
-                                     ["for f in $(git diff --name-only); do",
-                                      "  git show origin/main:$f | jq ."])))),
-            ("scriptability-allows-english-for",
-             lambda: _expect(_scriptability_findings(
-                 ["Collect the data for the report and summarise it."]) == [])),
-            ("bundled-script-usage-no-scripts",
-             lambda: _expect(_check_bundled_script_usage(loopy)[1] == "PASS")),
-            ("bundled-script-usage-flag-integration",
-             lambda: _expect(any(c[0] == "bundled-script-usage" and c[1] == "PASS"
-                                 for c in validate_skill(loopy, audit_script_usage=True)))),
-            ("flat-yaml-invalid-brackets",
-             lambda: _expect_raises(ValueError, lambda: _parse_flat_yaml("name: [invalid yaml"))),
-            ("flat-yaml-invalid-braces",
-             lambda: _expect_raises(ValueError, lambda: _parse_flat_yaml("name: {unclosed"))),
-            ("flat-yaml-trailing-comment",
-             lambda: _expect(_parse_flat_yaml('metadata: {"a": 1} # note') == {"metadata": '{"a": 1}'})),
-            ("flat-yaml-nested-brackets-error",
-             lambda: _expect_raises(ValueError, lambda: _parse_flat_yaml("metadata: [a, [b, c]"))),
-            ("flat-yaml-overclosed-braces-error",
-             lambda: _expect_raises(ValueError, lambda: _parse_flat_yaml("metadata: {a: b}}"))),
-            ("flat-yaml-quoted-comment-with-delimiter",
-             lambda: _expect(_parse_flat_yaml('name: "x" # he said "hi"') == {"name": "x"})),
-            ("flat-yaml-block-scalar-keep-chomping",
-             lambda: _expect(_parse_flat_yaml("a: >+\n  x\n  y") == {"a": "x y"})),
-            ("flat-yaml-block-scalar-explicit-indent",
-             lambda: _expect(_parse_flat_yaml("a: |2\n  x\n  y") == {"a": "x\ny"})),
-            ("flat-yaml-block-scalar-strip-and-indent",
-             lambda: _expect(_parse_flat_yaml("a: >-2\n  x\n  y") == {"a": "x y"})),
-            ("flat-yaml-bad-block-indicator-rejected",
-             lambda: _expect_raises(ValueError, lambda: _parse_flat_yaml("a: >x\n  x"))),
-            ("workflows-subdir-resource-validated",
-             lambda: _test_workflows_and_evals(tmp)),
-        ]
-
-        results = []
-        for name, fn in checks:
-            try:
-                fn()
-                results.append((name, "PASS", ""))
-            except Exception as e:  # ponytail: report every check, never crash mid-run
-                results.append((name, "FAIL", str(e)))
-
-    failed = False
-    print("self-test")
-    for name, status, detail in results:
-        print(f"  {name} : {status}" + (f" - {detail}" if detail else ""))
-        failed |= status == "FAIL"
-    print(f"  result : {'FAIL' if failed else 'PASS'}")
-    return 1 if failed else 0
-
-
-def _test_workflows_and_evals(tmp):
-    wf_skill = tmp / "wf-skill"
-    (wf_skill / "workflows").mkdir(parents=True)
-    (wf_skill / "references").mkdir(parents=True)
-    (wf_skill / "evals").mkdir(parents=True)
-    (wf_skill / "references" / "rules.md").write_text("# Rules\n")
-    (wf_skill / "workflows" / "check.md").write_text("# Check\nSee `@references/rules.md`.\n")
-    (wf_skill / "SKILL.md").write_text(
-        "---\n"
-        "name: wf-skill\n"
-        "description: >\n"
-        "  Workflow skill. Use when checking workflow validation.\n"
-        "---\n"
-        "# WF Skill\n"
-        "Run `@workflows/check.md` with `@references/rules.md`.\n"
-    )
-    triggers = [{"query": f"pos {i}", "should_trigger": True, "expected_workflow": "workflows/check.md"} for i in range(5)]
-    triggers += [{"query": f"neg {i}", "should_trigger": False} for i in range(5)]
-    evals = [
-        {
-            "id": i,
-            "name": f"case-{i}",
-            "workflow": "workflows/check.md",
-            "prompt": f"Run check {i}",
-            "expected_output": "Report generated",
-            "assertions": ["Cites rules.md"],
-        }
-        for i in range(3)
-    ]
-    (wf_skill / "evals" / "evals.json").write_text(
-        json.dumps({"skill_name": "wf-skill", "triggers": triggers, "evals": evals})
-    )
-    res = validate_skill(wf_skill, strict_evals=True)
-    bad_statuses = [f"{c}:{s}:{d}" for c, s, d in res if s in ("FAIL", "WARN")]
-    assert not bad_statuses, bad_statuses
-
-
-def _expect(cond, msg="assertion failed"):
-    assert cond, msg
-
-
-def _expect_raises(exc_type, fn):
+    tests_dir = Path(__file__).resolve().parent / "tests"
+    _IN_SELF_TEST = True
     try:
-        fn()
-    except exc_type:
-        return
-    except Exception as e:
-        raise AssertionError(f"expected {exc_type.__name__}, got {type(e).__name__}") from e
-    raise AssertionError(f"expected {exc_type.__name__} to be raised")
+        suite = unittest.TestLoader().discover(str(tests_dir), pattern="test_validate_skills.py")
+        result = unittest.TextTestRunner(verbosity=0).run(suite)
+    finally:
+        _IN_SELF_TEST = False
+    ok = result.wasSuccessful() and result.testsRun > 0
+    print(f"self-test : {'PASS' if ok else 'FAIL'} ({result.testsRun} tests)")
+    return 0 if ok else 1
 
 
 def main(argv=None):

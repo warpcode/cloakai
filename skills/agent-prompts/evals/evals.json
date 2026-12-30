@@ -17,10 +17,10 @@
       "id": 1,
       "name": "design-auditor-prompt",
       "prompt": "Write a system prompt for an agent that audits PRs and must not invent findings.",
-      "expected_output": "A prompt based on the fact-based auditor archetype using cite-or-abstain and a rubric output contract.",
+      "expected_output": "A prompt using explicit Markdown sections, negative constraints, cite-or-abstain grounding, and a rubric output contract.",
       "files": [],
       "assertions": [
-        "Uses the 5-layer stack",
+        "Uses explicit Markdown sections (Context, Rules, Task, Output Contract) and negative constraints",
         "Includes cite-or-abstain",
         "Defines an explicit output contract"
       ]
