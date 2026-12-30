@@ -1,0 +1,51 @@
+{
+  "skill_name": "agent-prompts",
+  "triggers": [
+    {"query": "Design a system prompt for a fact-based technical auditor", "should_trigger": true},
+    {"query": "Which prompt pattern should I use for ambiguous user requests?", "should_trigger": true},
+    {"query": "Add a Mermaid diagram to my orchestration prompt", "should_trigger": true},
+    {"query": "Create a scheduled Sentinel maintenance prompt for my repo", "should_trigger": true},
+    {"query": "Refactor this prompt to remove manual think-step-by-step scaffolding", "should_trigger": true},
+    {"query": "Validate hooks.json", "should_trigger": false, "expected_skill": "agent-hooks"},
+    {"query": "Create a subagent frontmatter for Cursor", "should_trigger": false, "expected_skill": "agent-subagents"},
+    {"query": "Scaffold a skill with evals", "should_trigger": false, "expected_skill": "agent-skills"},
+    {"query": "Write a cover letter email", "should_trigger": false, "expected_skill": "document-authoring"},
+    {"query": "Summarise this meeting transcript", "should_trigger": false, "expected_skill": "summariser"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "design-auditor-prompt",
+      "prompt": "Write a system prompt for an agent that audits PRs and must not invent findings.",
+      "expected_output": "A prompt based on the fact-based auditor archetype using cite-or-abstain and a rubric output contract.",
+      "files": [],
+      "assertions": [
+        "Uses the 5-layer stack",
+        "Includes cite-or-abstain",
+        "Defines an explicit output contract"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "schedule-maintenance-agent",
+      "prompt": "Set up a scheduled agent that hunts flaky tests.",
+      "expected_output": "Adapts references/prompts/maintenance-agents/agents/flake-hunter.md following protocol.md.",
+      "files": [],
+      "assertions": [
+        "Uses the flake-hunter prompt",
+        "Follows the maintenance-agents protocol"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "trim-scaffolding",
+      "prompt": "Modernize a prompt that says think step by step and has 12 few-shot examples.",
+      "expected_output": "Defines done and constraints, drops manual CoT, and keeps few-shot only for fragile syntax.",
+      "files": [],
+      "assertions": [
+        "Removes think-step-by-step scaffolding",
+        "Goes zero-shot by default"
+      ]
+    }
+  ]
+}

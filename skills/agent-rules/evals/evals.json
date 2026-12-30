@@ -1,0 +1,51 @@
+{
+  "skill_name": "agent-rules",
+  "triggers": [
+    {"query": "Create a path-scoped .instructions.md for our test files", "should_trigger": true},
+    {"query": "Convert my Cursor .mdc rules to Claude Code .claude/rules", "should_trigger": true},
+    {"query": "Validate my AGENTS.md for token budget and syntax", "should_trigger": true},
+    {"query": "What frontmatter does Antigravity use for model-decision rules?", "should_trigger": true},
+    {"query": "Write global CLAUDE.md guardrails for destructive commands", "should_trigger": true},
+    {"query": "Add a PreToolUse hook that blocks rm -rf", "should_trigger": false, "expected_skill": "agent-hooks"},
+    {"query": "Create a subagent for security review", "should_trigger": false, "expected_skill": "agent-subagents"},
+    {"query": "Write a /deploy slash command", "should_trigger": false, "expected_skill": "agent-commands"},
+    {"query": "Validate my skill package evals", "should_trigger": false, "expected_skill": "agent-skills"},
+    {"query": "Review this PR diff for missing tests", "should_trigger": false, "expected_skill": "code-engineering"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "create-scoped-rule",
+      "prompt": "Create a rule that applies only to src/api/**/*.ts for Copilot and Cursor.",
+      "expected_output": "Two rule files using applyTo for Copilot and globs for Cursor .mdc, validated with validate_rules.py.",
+      "files": [],
+      "assertions": [
+        "Uses applyTo for Copilot and globs for Cursor",
+        "Uses the .mdc extension for Cursor",
+        "Runs scripts/validate_rules.py"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "transpile-rules-dialect",
+      "prompt": "Transpile an always-on Cursor rule to Claude Code and Antigravity.",
+      "expected_output": "Claude rule omits paths; Antigravity rule uses trigger: always_on.",
+      "files": [],
+      "assertions": [
+        "Omits the paths key for Claude Code always-on",
+        "Uses trigger: always_on for Antigravity"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "rule-needs-hook",
+      "prompt": "We need a rule guaranteeing no commit contains secrets. Is a rule enough?",
+      "expected_output": "Explains rules guide while hooks enforce, and recommends pairing with a hook.",
+      "files": [],
+      "assertions": [
+        "States that rules are probabilistic guidance",
+        "Recommends a deterministic hook for the hard gate"
+      ]
+    }
+  ]
+}

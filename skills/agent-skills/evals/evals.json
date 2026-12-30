@@ -1,0 +1,55 @@
+{
+  "skill_name": "agent-skills",
+  "triggers": [
+    {"query": "Create a new agent skill package with SKILL.md, workflows, and evals", "should_trigger": true, "expected_workflow": "workflows/run-skill-evals.md"},
+    {"query": "Validate my .github/skills/my-skill directory and check eval coverage", "should_trigger": true, "expected_workflow": "workflows/run-skill-evals.md"},
+    {"query": "Run trigger routing evals on our consolidated skill description", "should_trigger": true, "expected_workflow": "workflows/run-skill-evals.md"},
+    {"query": "Split this oversized SKILL.md into references and scripts", "should_trigger": true},
+    {"query": "Wrap the jira CLI as a skill with black-box scripts", "should_trigger": true},
+    {"query": "Create a PreToolUse hook that blocks rm -rf", "should_trigger": false, "expected_skill": "agent-hooks"},
+    {"query": "Write a subagent persona for a read-only security reviewer", "should_trigger": false, "expected_skill": "agent-subagents"},
+    {"query": "Add a path-scoped .instructions.md rule for test files", "should_trigger": false, "expected_skill": "agent-rules"},
+    {"query": "Review this past conversation transcript and tell me why the agent took 40 tool calls", "should_trigger": false, "expected_skill": "ai-conversation-review"},
+    {"query": "Rebase my stacked PR branch onto the updated parent branch", "should_trigger": false, "expected_skill": "git-expert"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "validate-skill-and-run-evals-schema",
+      "workflow": "workflows/run-skill-evals.md",
+      "prompt": "Validate the agent-skills skill package strictly and verify its eval schema and workflow coverage.",
+      "expected_output": "Runs validate.py --strict-evals and evals.py --mode schema against the skill and reports zero FAILs.",
+      "files": [],
+      "assertions": [
+        "Runs python3 <skill-dir>/scripts/validate.py --strict-evals on the target skill",
+        "Runs python3 <skill-dir>/scripts/evals.py --mode schema on the target skill",
+        "Reports pass/fail status for evals-valid and workflow coverage"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "design-skill-with-workflows-subfolder",
+      "workflow": "workflows/run-skill-evals.md",
+      "prompt": "Design a new cross-tool skill package for database migration checklists, making sure single-agent steps and multi-agent orchestration stay in the right layers and evals are enforced.",
+      "expected_output": "Proposes SKILL.md (<120 lines, 1-hop routing table), workflows/ for portable single-agent steps, references/ for static facts, and evals/evals.json with triggers and assertions, while placing multi-agent orchestration in an agent.",
+      "files": [],
+      "assertions": [
+        "Separates portable single-agent steps into workflows/ and declarative knowledge into references/",
+        "Keeps SKILL.md as a 1-hop routing hub linking both workflows and references",
+        "Includes evals/evals.json with >=5 positive/negative triggers and >=3 task evals"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "audit-skill-md-prohibitions",
+      "prompt": "A SKILL.md contains a 15-line bash for-loop, a dated post-mortem, and a subagent JSON delegation block. Identify each violation and where it belongs.",
+      "expected_output": "Routes the loop to scripts/, the post-mortem to distilled references/, and the delegation block to an agent or command.",
+      "files": [],
+      "assertions": [
+        "Flags the bash loop in SKILL.md and routes it to scripts/",
+        "Flags the war story and moves timeless gotchas to references/",
+        "Routes subagent orchestration to an agent definition"
+      ]
+    }
+  ]
+}
