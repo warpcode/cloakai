@@ -22,6 +22,10 @@
       "should_trigger": true
     },
     {
+      "query": "Distill the last 2 days of commits for this repository",
+      "should_trigger": true
+    },
+    {
       "query": "Summarise this document for me",
       "should_trigger": true
     },

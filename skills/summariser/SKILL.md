@@ -1,6 +1,6 @@
 ---
 name: summariser
-description: Use when summarising.
+description: Use when producing executive, action, technical, incident, or distill summaries.
 disable-slash-command: true
 ---
 
