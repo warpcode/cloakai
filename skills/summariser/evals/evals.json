@@ -30,6 +30,22 @@
       "should_trigger": true
     },
     {
+      "query": "Give me a TL;DR of this article",
+      "should_trigger": true
+    },
+    {
+      "query": "Summarise this design thread: what did we decide and which options were rejected?",
+      "should_trigger": true
+    },
+    {
+      "query": "What changed between v2 and v3 of our data retention policy?",
+      "should_trigger": true
+    },
+    {
+      "query": "Summarise this research paper including method, findings and limitations",
+      "should_trigger": true
+    },
+    {
       "query": "Make this blog post sound less robotic and strip AI writing tells",
       "should_trigger": false,
       "expected_skill": "natural-writing"
@@ -114,6 +130,81 @@
         "Begins with 'Mode: distill'",
         "Retains exact numeric constraints (50 req/s, 3.5s), negation (must NOT cache 401), and identifier PAY-88",
         "Preserves the unresolved conflict (JWT vs opaque tokens) without conversational padding"
+      ]
+    },
+    {
+      "id": 6,
+      "name": "decision-mode-options-and-dissent",
+      "prompt": "Summarise this thread in decision mode: on 12 March the platform guild chose PostgreSQL over DynamoDB for the ledger service because it needs multi-row transactions; MongoDB was dropped early with no reason given; Priya objected that Postgres adds ops load for the two-person team. Revisit if write volume exceeds 5k TPS.",
+      "expected_output": "Decision record naming PostgreSQL as chosen, status Accepted, decided by platform guild on 12 March, options table with DynamoDB rejected for lacking multi-row transactions and MongoDB rejected with [UNSTATED] reason, consequences including the 5k TPS revisit trigger, and Priya's attributed dissent.",
+      "files": [],
+      "assertions": [
+        "Begins with 'Mode: decision'",
+        "Includes Decision, Status, Decided by / when, Context, Options considered table, Consequences, and Dissent / open points",
+        "Marks MongoDB's rejection reason as [UNSTATED] rather than inventing one",
+        "Keeps Priya's objection attributed and the 5k TPS revisit trigger verbatim"
+      ]
+    },
+    {
+      "id": 7,
+      "name": "delta-mode-verbatim-old-new",
+      "prompt": "What changed between these policy versions? v2.1 (Jan 2026): 'Staff may work remotely up to 2 days per week. Expenses must be submitted within 30 days.' v3.0 (Jun 2026): 'Staff must work on site at least 3 days per week. Expenses must be submitted within 14 days. Home office equipment is reimbursed up to £300.'",
+      "expected_output": "Delta summary comparing v2.1 → v3.0 with the £300 equipment clause under Added, verbatim old → new values for remote/on-site days and the 30 → 14 day expense window under Changed, and an Impact section.",
+      "files": [],
+      "assertions": [
+        "Begins with 'Mode: delta'",
+        "States the compared versions v2.1 → v3.0",
+        "Lists the £300 home office reimbursement under Added and writes None for Removed if nothing was removed",
+        "Quotes old and new values verbatim for the expense window (30 days → 14 days) and the working pattern, including the modal shift may → must"
+      ]
+    },
+    {
+      "id": 8,
+      "name": "research-mode-hedging-preserved",
+      "prompt": "Summarise this paper in research mode: Chen et al. (2025), 'Standing desks and back pain', BMJ Open, doi:10.1136/bmjopen-2025-0412. Observational cohort of 412 office workers over 6 months. Standing-desk use was associated with a 23% lower self-reported back pain score (95% CI 11-34%). Authors note self-selection bias and no control group. Funded by a desk manufacturer.",
+      "expected_output": "Research summary keeping 'associated with' (not causal language), exact figures (n=412, 6 months, 23%, 95% CI 11-34%), a reasoned evidence-strength rating citing observational design and industry funding, author-stated limitations separated from inferred ones, and the full citation with DOI.",
+      "files": [],
+      "assertions": [
+        "Begins with 'Mode: research'",
+        "Uses 'associated with' and does not claim standing desks cause or reduce back pain",
+        "Preserves n=412, 6 months, 23%, 95% CI 11-34%, and doi:10.1136/bmjopen-2025-0412 verbatim",
+        "Gives an Evidence strength rating with its basis, mentioning the observational design and manufacturer funding"
+      ]
+    },
+    {
+      "id": 9,
+      "name": "brief-mode-explicit-tldr",
+      "prompt": "TL;DR this: The council has approved a new cycle lane on Mill Road after an 18-month consultation. Construction starts in April 2027 and will take 10 weeks, during which the road will be one-way eastbound. Local traders argue the loss of 40 parking spaces will hurt footfall; the council says a 2025 trial showed no drop in takings.",
+      "expected_output": "Brief with a one-sentence TL;DR leading with the approval, a 2-4 sentence summary keeping April 2027, 10 weeks, one-way eastbound, 40 parking spaces, and both the traders' and the council's attributed positions.",
+      "files": [],
+      "assertions": [
+        "Begins with 'Mode: brief'",
+        "TL;DR is a single sentence of 30 words or fewer stating the cycle lane approval",
+        "Keeps both conflicting positions attributed (traders vs council) rather than picking one"
+      ]
+    },
+    {
+      "id": 10,
+      "name": "inferred-mode-research-from-source",
+      "prompt": "Summarise this for me: 'We evaluate a retrieval-augmented model on the HotpotQA benchmark (n=7,405 questions). Our method achieves 68.2 EM versus 61.5 for the baseline. Results were not replicated on other datasets.'",
+      "expected_output": "Skill assesses the source as a benchmark study and selects research mode without asking the user, declaring 'Mode: research (inferred: ...)' and preserving HotpotQA, n=7,405, 68.2 vs 61.5 EM, and the non-replication limitation.",
+      "files": [],
+      "assertions": [
+        "Begins with 'Mode: research (inferred:' and does not ask the user to choose a mode",
+        "Preserves HotpotQA, n=7,405, 68.2 EM, and 61.5 EM verbatim",
+        "Lists the lack of replication on other datasets as a limitation"
+      ]
+    },
+    {
+      "id": 11,
+      "name": "default-brief-when-no-signal",
+      "prompt": "Summarise this: 'Sourdough relies on wild yeast and lactic acid bacteria rather than commercial yeast. A starter is fed flour and water daily. Longer fermentation gives a more sour flavour and may make the bread easier to digest for some people.'",
+      "expected_output": "No mode is named and no specialised mode's signals match, so the output uses the default brief mode, declared as 'Mode: brief (default)', with a TL;DR and short summary that keep the hedge 'may make the bread easier to digest for some people'.",
+      "files": [],
+      "assertions": [
+        "Begins with 'Mode: brief (default)' and does not ask the user to choose a mode",
+        "Contains a TL;DR line and a Summary section",
+        "Keeps the source hedge (may, for some people) rather than stating digestibility as fact"
       ]
     }
   ]
