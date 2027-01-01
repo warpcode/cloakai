@@ -11,7 +11,7 @@ Deprecation status and conversion guide for moving legacy standalone command fil
 
 `../agent-skills/SKILL.md#invocation-control` is the single source of truth for mapping manual-only or model-only invocation behavior to target keys — avoid duplicating exact skill frontmatter key names here.
 
-## Status & Conversion Matrix (`from -> to#section`)
+## Status & Conversion Matrix
 
 | Harness | Status | From | To |
 |---|---|---|---|
