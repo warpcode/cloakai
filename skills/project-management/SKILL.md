@@ -7,6 +7,8 @@ description: >
   decomposing epics into vertically sliced tickets (<= 3 pt) and dependency
   DAGs; auditing epic or issue progress and acceptance criteria against code; or
   checking dependency compliance.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Project Management Knowledge Centre

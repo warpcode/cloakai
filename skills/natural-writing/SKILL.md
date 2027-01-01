@@ -5,6 +5,8 @@ description: >
   tells, promotional fluff, and chatbot residue. Use when writing or editing
   articles, copy, docs, or release notes, or asked to "humanise", "de-ai",
   "sound less like AI", or "tighten" text.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Natural Writing

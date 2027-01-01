@@ -6,6 +6,8 @@ description: >
   stale stubs, and cross-repo source_sha drift) and propose a bounded repair
   plan. Use when auditing, checking, or fixing wiki health or when
   graph-health.md is stale.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Wiki Lint & Audit Workflow

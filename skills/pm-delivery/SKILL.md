@@ -7,6 +7,7 @@ description: >
   readiness", "decompose an epic", "validate a dependency DAG", compare "Scrum
   vs Kanban vs Shape Up", "reconcile progress", produce status or RAID reports,
   or verify evidence-based completion.
+user-invocable: false
 disable-slash-command: true
 ---
 

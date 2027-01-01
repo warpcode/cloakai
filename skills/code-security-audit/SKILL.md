@@ -6,6 +6,7 @@ description: >
   authentication/authorization bypasses, secret leakage, and insecure headers.
   Use when reviewing PRs for security, running pre-deployment security audits,
   verifying listening socket exposure, or scanning for OWASP Top 10 risks.
+user-invocable: false
 disable-slash-command: true
 ---
 

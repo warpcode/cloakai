@@ -6,6 +6,8 @@ description: >
   sequences, retry loops, context-heavy outputs, missed skills and guideline violations, then proposes
   concrete diffs. Use when the user says "review this conversation", "audit our session", "analyse chat
   history", "run conversation review", "why did the agent take so long" or "improve this skill/agent".
+user-invocable: false
+disable-slash-command: true
 ---
 
 # AI Conversation Review

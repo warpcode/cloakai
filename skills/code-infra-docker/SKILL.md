@@ -5,6 +5,7 @@ description: >
   Compose service architectures. Use when creating Dockerfiles, troubleshooting
   container builds, optimizing layer caching, auditing multi-container
   networking and volume persistence, or setting up dev environments.
+user-invocable: false
 disable-slash-command: true
 ---
 

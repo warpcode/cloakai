@@ -3,6 +3,8 @@ name: adhd-advisor
 description: >-
   Break down tasks into low-friction, micro-chunked steps with focus locks and executive function scaffolding.
   Use when planning tasks for ADHD, feeling overwhelmed by large tasks, struggling with task initiation, or needing Pomodoro pacing.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # ADHD Task Advisor

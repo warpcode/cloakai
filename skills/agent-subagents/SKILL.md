@@ -1,6 +1,8 @@
 ---
 name: agent-subagents
 description: Use when creating or validating subagents, coordinators, or .agent.md.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Agent & Subagent Authoring

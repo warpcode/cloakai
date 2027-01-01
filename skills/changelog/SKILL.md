@@ -7,6 +7,7 @@ description: >
   recording changelog-provenance blocks, applying Keep a Changelog 1.1.0 and SemVer
   2.0.0 standards across libraries, CLIs, web apps, services, and monorepos, or
   detecting missing commits, range continuity gaps, and unrecorded labels.
+user-invocable: false
 disable-slash-command: true
 ---
 

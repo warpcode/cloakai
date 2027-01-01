@@ -3,6 +3,8 @@ name: google-antigravity-cli
 description: >
   Execute tasks, orchestrate subagents, query models, and extract structured
   JSON via the Google Antigravity CLI (agy). Use when running agy commands.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Antigravity CLI (`agy`) Execution & Automation

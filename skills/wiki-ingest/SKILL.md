@@ -4,6 +4,8 @@ description: >
   Ingest a new technical source, code repository doc, web clip, receipt/manual,
   physical asset, or DIY build into the LLM-Wiki knowledge store. Use when
   adding or updating notes from raw/ inputs, URLs, PDFs, or hardware/DIY info.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Wiki Ingest Workflow

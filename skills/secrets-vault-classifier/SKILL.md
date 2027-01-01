@@ -7,6 +7,8 @@ description: >
   Use when classifying KeePass credentials, tags, or attributes; designing KeePassXC
   templates; building cloakenv config pipelines; auditing existing entries; or running
   validate_vault.py against redacted cloakenv inspect output.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # KeePass Secure Config & Classification Router

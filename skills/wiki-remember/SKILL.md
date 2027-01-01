@@ -5,6 +5,8 @@ description: >
   the LLM-Wiki memory log (memory/decisions-log.md) as dated trust: candidate
   entries. Use when the user says "remember this", "note this down", or wants to
   wrap up a session into the wiki.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Wiki Remember & Wrap-Up Workflow

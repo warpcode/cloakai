@@ -1,6 +1,8 @@
 ---
 name: agent-rules
 description: Use when writing or validating rules (AGENTS.md, CLAUDE.md, .instructions.md, .mdc).
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Rules & Instructions Authoring

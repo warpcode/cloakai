@@ -1,6 +1,8 @@
 ---
 name: youtube
 description: Extract video transcripts and metadata from YouTube videos, or list channel metadata and playlist entries. Use when working with youtube videos, fetching a video transcript, or analyzing channel metadata.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # YouTube Skill

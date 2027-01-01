@@ -8,6 +8,7 @@ description: >
   alert triage and dependabot.yml, releases, repository CRUD, search, and gh CLI
   / MCP execution. Use when performing any GitHub operation, running gh commands,
   managing PRs or issues, or auditing Dependabot alerts.
+user-invocable: false
 disable-slash-command: true
 ---
 

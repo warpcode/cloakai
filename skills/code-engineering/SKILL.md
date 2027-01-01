@@ -8,6 +8,7 @@ description: >
   code; modeling database schemas, ORMs, ERDs, or zero-downtime migrations;
   writing TDD/regression tests; or diagnosing N+1 queries, caching, and
   benchmarks.
+user-invocable: false
 disable-slash-command: true
 ---
 

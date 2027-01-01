@@ -6,6 +6,8 @@ description: >
   calling read-only Jira REST endpoints, assessing whether a Jira ticket or epic
   is implemented in repository code, or generating Jira aging, blocker, workload,
   epic-progress, and standup reports.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Jira Knowledge Centre

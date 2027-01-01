@@ -1,6 +1,8 @@
 ---
 name: agent-skills
 description: Use when creating, validating, or evaluating SKILL.md skills.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Agent Skills Authoring

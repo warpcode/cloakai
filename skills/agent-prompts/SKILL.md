@@ -1,6 +1,8 @@
 ---
 name: agent-prompts
 description: Use when writing or refactoring system, pattern, or maintenance prompts.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Prompt & Maintenance Agent Authoring

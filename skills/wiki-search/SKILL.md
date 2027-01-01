@@ -5,6 +5,8 @@ description: >
   index-first retrieval with exact [[note-id]] wikilink citations and optional
   refiling of reusable syntheses. Use when querying, looking up, or checking
   facts in ~/knowledge or KNOWLEDGE_DIR.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Wiki Search Workflow

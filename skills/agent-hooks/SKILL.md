@@ -1,6 +1,8 @@
 ---
 name: agent-hooks
 description: Use when creating or validating agent hooks (hooks.json, guard plugins).
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Lifecycle Hook Authoring

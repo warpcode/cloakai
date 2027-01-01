@@ -6,6 +6,7 @@ description: >
   reviews. Use when asked for "/code-review", "code review", "review this PR",
   "review my diff", "full coverage review", or "audit this branch".
 user-invocable: true
+disable-slash-command: false
 argument-hint: "[PR #N | owner/repo#N | branch [base] | commit | local diff] [--mode quick|standard|full]"
 ---
 

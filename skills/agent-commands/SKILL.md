@@ -1,6 +1,8 @@
 ---
 name: agent-commands
 description: Use when creating or validating slash commands or .prompt.md files.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Slash Command Authoring

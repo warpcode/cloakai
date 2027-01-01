@@ -4,6 +4,8 @@ description: >
   Core schema, invariants, and router for the agent-agnostic Markdown LLM-Wiki
   knowledge store (~/knowledge or KNOWLEDGE_DIR). Routes to wiki-ingest,
   wiki-search, wiki-lint, and wiki-remember.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # LLM-Wiki Knowledge Store

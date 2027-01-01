@@ -1,6 +1,7 @@
 ---
 name: summariser
 description: Use when summarising any document, thread, transcript, diff, or paper, or producing brief (TL;DR), executive, action, technical, incident, distill, decision, delta, or research summaries.
+user-invocable: false
 disable-slash-command: true
 ---
 

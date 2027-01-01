@@ -3,6 +3,8 @@ name: email-classifier
 description: >
   Classify and tag incoming personal and work emails by domain, descriptor,
   and action type using a multi-tag taxonomy. Use when categorizing or filtering emails.
+user-invocable: false
+disable-slash-command: true
 ---
 
 # Email Classifier
