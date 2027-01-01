@@ -54,6 +54,8 @@ Their version
 - **Theirs (incoming):** lines between `=======` and `>>>>>>>`.
 - **Incoming label:** the ref or branch name after `>>>>>>>` identifies the incoming side.
 
+> **Rebase, cherry-pick, and revert flip meaning:** during `git rebase`, Git checks out the target/upstream branch as `HEAD` and replays your commits onto it, so `--ours` (`<<<<<<<`) is the **target/upstream branch** and `--theirs` (`>>>>>>>`) is the **commit being replayed**. Always double-check which side is which before running `--ours` or `--theirs`.
+
 ## Resolution Strategies
 
 | Approach | Command | Use when | Confirm? |
