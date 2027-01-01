@@ -1,6 +1,6 @@
 # Technical Contract & Recipe Reference Structure
 
-Body skeleton for documenting deterministic systems, CLIs, hook contracts, config schemas, plugin APIs, or integration specs. Follows the stored-prompt envelope (`@references/structures/overview.md`); frontmatter and paths depend on the container (`../agent-skills/SKILL.md#artifact-decision-matrix`).
+Body skeleton for documenting deterministic systems, CLIs, hook contracts, config schemas, plugin APIs, or integration specs. Follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); frontmatter and paths depend on the container (`../agent-skills/SKILL.md#artifact-decision-matrix`).
 
 ## When to Use / Avoid
 

@@ -31,10 +31,10 @@
       "id": 2,
       "name": "schedule-maintenance-agent",
       "prompt": "How should I structure a prompt for an unattended scheduled agent that runs on a local repo clone?",
-      "expected_output": "Uses the Scheduled / Unattended Agent skeleton in references/structures/roles-and-orchestrators.md covering unattended VM constraints, no-op success, baseline/focus-slice orient, local dedupe gate with blind-spot disclosure, threshold/do-not-ship list, no repo litter, and honest verification.",
+      "expected_output": "Uses the Scheduled / Unattended Agent skeleton in references/roles-and-orchestrators.md covering unattended VM constraints, no-op success, baseline/focus-slice orient, local dedupe gate with blind-spot disclosure, threshold/do-not-ship list, no repo litter, and honest verification.",
       "files": [],
       "assertions": [
-        "References the Scheduled / Unattended Agent skeleton in references/structures/roles-and-orchestrators.md",
+        "References the Scheduled / Unattended Agent skeleton in references/roles-and-orchestrators.md",
         "Includes unattended environment constraints, no-op success, local dedupe blind-spot disclosure, threshold/do-not-ship gate, no repo litter, and honest verification"
       ]
     },
@@ -53,7 +53,7 @@
       "id": 4,
       "name": "choose-prompt-body-structure",
       "prompt": "Give me a body structure skeleton for a phase-gated release workflow and explain how it differs from global AGENTS.md memory, a scoped domain standard, and a verification checklist.",
-      "expected_output": "Routes to references/structures/ (overview, workflows-and-checklists, memory-and-rules) and provides concrete skeletons distinguishing always-on global memory, domain standards, phase-gated workflows with exit gates, and binary verification checklists.",
+      "expected_output": "Routes to references/ (workflows-and-checklists, memory-and-rules) and provides concrete skeletons distinguishing always-on global memory, domain standards, phase-gated workflows with exit gates, and binary verification checklists.",
       "files": [],
       "assertions": [
         "Includes the stored-prompt envelope (# Name/Topic + purpose, When to Use, Prerequisites when applicable, Maintenance Guide, and References when applicable)",

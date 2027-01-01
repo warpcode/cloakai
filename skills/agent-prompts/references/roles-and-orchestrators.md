@@ -1,6 +1,6 @@
 # Role Persona & Orchestrator Structures
 
-Body skeletons for isolated specialist personas, multi-agent orchestrators / sequential handoffs, and unattended scheduled agents. Every skeleton follows the stored-prompt envelope (`@references/structures/overview.md`); tool permissions, model tiers, and platform frontmatter live in `../agent-subagents/SKILL.md`.
+Body skeletons for isolated specialist personas, multi-agent orchestrators / sequential handoffs, and unattended scheduled agents. Every skeleton follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); tool permissions, model tiers, and platform frontmatter live in `../agent-subagents/SKILL.md`.
 
 ## 1. Specialist Role Persona
 

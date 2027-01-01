@@ -1,6 +1,6 @@
 # Memory, Rules & Guardrail Structures
 
-Body skeletons for always-on context, scoped conventions, full domain standards, and single-rule behavioral contracts. Every skeleton follows the stored-prompt envelope (`@references/structures/overview.md`); frontmatter and paths live in `../agent-rules/SKILL.md`.
+Body skeletons for always-on context, scoped conventions, full domain standards, and single-rule behavioral contracts. Every skeleton follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../agent-rules/SKILL.md`.
 
 ## 1. Global / Root Memory
 
