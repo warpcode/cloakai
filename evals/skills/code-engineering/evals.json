@@ -68,7 +68,7 @@
     {
       "query": "Rebase my stacked PR branch onto the updated upstream branch and fix merge conflicts",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Create a draft GitHub pull request and resolve GraphQL review threads",

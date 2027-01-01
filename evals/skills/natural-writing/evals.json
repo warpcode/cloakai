@@ -44,7 +44,7 @@
     {
       "query": "Rebase my feature branch onto origin/master and resolve merge conflicts",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Classify this incoming invoice email into our multi-tag taxonomy",

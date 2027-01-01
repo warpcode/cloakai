@@ -52,7 +52,7 @@ Reference guide for GitHub PR diff isolation, REST inline comment anchoring, sta
 
 - **Dynamic Base Branch**: Never hardcode `main` or `master` during audits. Query `baseRefName` dynamically from PR metadata (`gh pr view <n> --repo <owner>/<repo> --json baseRefName`).
 - **Blob-Hash Sweep**: `gh pr diff` is merge-base-relative and can include files already landed on the base branch. Compare blob hashes between `origin/<base>:<path>` and `origin/pr-<n>:<path>` to isolate genuinely modified files and detect self-reverting refactors (where an intermediate commit refactors a file and a later commit reverts it back to the base blob).
-- **Duplicate Sibling PRs**: Check for competing open PRs touching the same files before line-by-line review using `git-expert/scripts/audit_repo_branches.py --repo <owner>/<repo> --fetch`. Re-run conflict checks (`git merge-tree`) after any PR amendment, as conflict counts can drop or grow.
+- **Duplicate Sibling PRs**: Check for competing open PRs touching the same files before line-by-line review using `git-branch-strategies/scripts/audit_repo_branches.py --repo <owner>/<repo> --fetch`. Re-run conflict checks (`git merge-tree`) after any PR amendment, as conflict counts can drop or grow.
 - **Same-Path Both-Sides Additions**: Verify newly added files do not already exist on the base branch (`git ls-tree origin/<base> <path>`). Merge-base-relative `ADDED` status hides duplicate-file collisions until merge time.
 - **Linked Issues & Shipped Dependencies**:
   - `gh pr view --json linkedIssues` is invalid; query `closingIssuesReferences` plus PR body/comments.

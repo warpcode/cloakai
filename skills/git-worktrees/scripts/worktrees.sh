@@ -5,7 +5,7 @@
 # or create an isolated worktree (with --create <branch>).
 #
 # Usage: ./worktrees.sh [--create <branch>] [--base <ref>] [--path <dir>] [--no-fetch]
-#                       [--remove <path>] [--raw|--raw-output]
+#                       [--remove <path>] [--prune] [--raw|--raw-output]
 
 set -euo pipefail
 export PAGER=cat
@@ -28,6 +28,7 @@ Options:
   --path <dir>       Custom directory path for --create (default: /tmp/wt-<branch>-<pid>)
   --no-fetch         Skip remote fetch during --create
   --remove <path>    Remove the specified worktree path (git worktree remove)
+  --prune            Prune stale worktree administrative data (git worktree prune)
   --raw, --raw-output Output raw worktree list (git worktree list --porcelain)
   -C, --repo <dir>   Path to git repository (default: current directory)
   -h, --help         Show this help message
@@ -145,6 +146,7 @@ main() {
   local base_ref=""
   local target_path=""
   local do_fetch="yes"
+  local prune="no"
   local raw="no"
   local repo_dir=""
 
@@ -173,6 +175,10 @@ main() {
         action="--remove"
         target="${args[$((i + 1))]:-}"
         (( i += 2 ))
+        ;;
+      --prune)
+        prune="yes"
+        (( i += 1 ))
         ;;
       --raw|--raw-output)
         raw="yes"
@@ -239,6 +245,9 @@ main() {
   fi
 
   if [[ "${raw}" == "yes" ]]; then
+    if [[ "${prune}" == "yes" ]]; then
+      git worktree prune >/dev/null 2>&1 || true
+    fi
     git worktree list --porcelain
     exit 0
   fi
@@ -253,7 +262,9 @@ main() {
     echo ""
     local rm_exit=0
     git worktree remove "${target}" 2>&1 | sed 's/^/  /' || rm_exit=$?
-    git worktree prune 2>&1 | sed 's/^/  /' || true
+    if [[ "${prune}" == "yes" ]]; then
+      git worktree prune 2>&1 | sed 's/^/  /' || true
+    fi
     exit "${rm_exit}"
   fi
 
@@ -287,7 +298,11 @@ main() {
   # ── 3. Prune stale administrative data ───────────────────────────────
   echo "## Prune stale administrative data"
   echo ""
-  git worktree prune 2>&1 | sed 's/^/  /' || true
+  if [[ "${prune}" == "yes" ]]; then
+    git worktree prune 2>&1 | sed 's/^/  /' || true
+  else
+    echo "  (dry-run — pass --prune to run git worktree prune)"
+  fi
   echo ""
 }
 

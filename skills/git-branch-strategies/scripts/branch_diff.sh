@@ -136,7 +136,15 @@ main() {
 
   local script_dir diff_triage_script
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  diff_triage_script="${script_dir}/git-diff-triage.py"
+  if [[ -n "${GIT_CLI_SCRIPTS:-}" ]]; then
+    diff_triage_script="${GIT_CLI_SCRIPTS}/git-diff-triage.py"
+    if [[ ! -f "${diff_triage_script}" ]]; then
+      err "Required git-cli helper script 'git-diff-triage.py' not found in '${GIT_CLI_SCRIPTS}' (set GIT_CLI_SCRIPTS to the git-cli scripts directory)."
+      exit 1
+    fi
+  else
+    diff_triage_script="${script_dir}/../../git-cli/scripts/git-diff-triage.py"
+  fi
 
   # Raw mode output
   if [[ "${raw_mode}" == "yes" ]]; then

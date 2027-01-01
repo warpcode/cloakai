@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pr_sync.sh - Synchronize a PR branch with a base ref in an isolated worktree.
-# Uses the worktree helpers from the sibling git-expert skill.
+# Uses the worktree helpers from the sibling git-worktrees skill.
 set -euo pipefail
 export GH_PAGER=""
 export PAGER=cat
@@ -93,21 +93,21 @@ REPO_ARGS=()
 [[ -n "$REPO" ]] && REPO_ARGS=(--repo "$REPO")
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GIT_EXPERT_SCRIPTS="${GIT_EXPERT_SCRIPTS:-$SCRIPT_DIR/../../git-expert/scripts}"
+GIT_WORKTREES_SCRIPTS="${GIT_WORKTREES_SCRIPTS:-$SCRIPT_DIR/../../git-worktrees/scripts}"
 
-resolve_git_expert_script() {
+resolve_git_worktrees_script() {
   local name="$1"
-  local candidate="$GIT_EXPERT_SCRIPTS/$name"
+  local candidate="$GIT_WORKTREES_SCRIPTS/$name"
   if [[ -f "$candidate" ]]; then
     echo "$candidate"
     return 0
   fi
-  echo "Error: Required git-expert helper script '$name' not found in '$GIT_EXPERT_SCRIPTS' (set GIT_EXPERT_SCRIPTS)." >&2
+  echo "Error: Required git-worktrees helper script '$name' not found in '$GIT_WORKTREES_SCRIPTS' (set GIT_WORKTREES_SCRIPTS)." >&2
   return 1
 }
 
-WORKTREES_SH="$(resolve_git_expert_script worktrees.sh)"
-WT_TEST_SH="$(resolve_git_expert_script wt_test.sh)"
+WORKTREES_SH="$(resolve_git_worktrees_script worktrees.sh)"
+WT_TEST_SH="$(resolve_git_worktrees_script wt_test.sh)"
 
 # Resolve branch name if numeric PR
 if [[ "$TARGET" =~ ^[0-9]+$ ]]; then

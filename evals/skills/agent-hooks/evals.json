@@ -10,7 +10,7 @@
     {"query": "Create a subagent for refactoring", "should_trigger": false, "expected_skill": "agent-subagents"},
     {"query": "Create a /test slash command", "should_trigger": false, "expected_skill": "agent-commands"},
     {"query": "Add evals to my skill", "should_trigger": false, "expected_skill": "agent-skills"},
-    {"query": "Run a git pre-commit hook for lint", "should_trigger": false, "expected_skill": "git-expert"}
+    {"query": "Run a git pre-commit hook for lint", "should_trigger": false, "expected_skill": "git-commit"}
   ],
   "evals": [
     {

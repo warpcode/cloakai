@@ -62,4 +62,4 @@ Audit actively for all **five** distinct violation classes:
 - **Unvalidated Assumptions (`ASM-*`)**: Flag active requirements depending on untested assumptions.
 - **Open Blocking Questions (`Q-*`)**: Block work on requirements with unanswered `Blocking: Yes` questions.
 - **Unmitigated High Risks (`RSK-*`)**: Require an assigned mitigation task for high-impact risks.
-- **Evidence Format**: Populate completed tasks with clickable PR/ticket links (`[PR #142](url)`, `[PROJ-101](url)`) and literal commit SHAs (`Commit \`7fa489b\``), verifying commit existence in VCS history (`git cat-file -e <sha>^{commit}`) and discovering linked work via VCS/tracker adapters (`git-expert`, `github`, `jira`).
+- **Evidence Format**: Populate completed tasks with clickable PR/ticket links (`[PR #142](url)`, `[PROJ-101](url)`) and literal commit SHAs (`Commit \`7fa489b\``), verifying commit existence in VCS history (`git cat-file -e <sha>^{commit}`) and discovering linked work via VCS/tracker adapters (`git-cli`, `github`, `jira`).

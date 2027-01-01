@@ -57,7 +57,7 @@
     {
       "query": "Rebase my stacked local branch onto the updated upstream commit",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-branch-strategies"
     }
   ],
   "evals": [

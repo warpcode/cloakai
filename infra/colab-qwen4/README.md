@@ -14,7 +14,7 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
   --session qwen4 \
   --gpu T4 \
   --high-mem \
-  --quant iq2-xxs \
+  --quant iq4-xs \
   --local-port 8082 \
   --idle-minutes 60
 ```
@@ -28,7 +28,7 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
 | `--session` | `qwen4` | Colab session name (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |
 | `--gpu` | `T4` | Colab GPU type (e.g. `T4`, `L4`, `A100`) |
 | `--high-mem` / `--no-high-mem` | enabled | Request High-RAM VM |
-| `--quant` | `iq2-xxs` | One of `iq1-m`, `iq2-xxs`, `iq2-m`, `iq3-xxs`, `q4-k-m` |
+| `--quant` | `iq4-xs` | One of `iq1-m`, `iq2-xxs`, `iq2-m`, `iq3-xxs`, `iq4-xs`, `q4-k-m` |
 | `--ctx-size` | auto by VRAM | Override `llama-server` `--ctx-size` |
 | `--parallel`, `-np` | `4` (GPU) / `1` (CPU) | Parallel slots sharing unified KV (`--kv-unified` when `> 1`) |
 | `--local-port` | `8080` | Local `ActivityProxy` port (`127.0.0.1`); pass `8082` alongside `cloakai-llama` |
@@ -55,17 +55,18 @@ All quants pull from `unsloth/Qwen4-35B-A3B-GGUF` (shard 1 = model/experts, shar
 
 `T4_CPU_MOE` table on Tesla T4 (15 GiB VRAM, 51 GiB High-RAM):
 - `iq1-m`: `(0, 0)`
-- `iq2-xxs`: `(0, 0)` *(default)*
+- `iq2-xxs`: `(0, 0)`
 - `iq2-m`: `(6, 1024)`
 - `iq3-xxs`: `(12, 1024)`
-- `q4-k-m`: `(20, 1024)`
+- `iq4-xs`: `(24, 1024)` *(default)*
+- `q4-k-m`: `(32, 1024)`
 
 ## The 6 rules
 
 1. **Idle ≥ `--idle-minutes` (default `60`)** → `colab stop` (zero compute cost until next `POST` inference request).
 2. **No session** → `colab new -s <session> --gpu <gpu> [--high-mem]`.
 3. **No binary / model** → downloads prebuilt Ubuntu x64 CUDA tarball (`<= host driver`, e.g. `cuda-12.8` on Colab's CUDA `13.0` driver) + `unsloth/Qwen4-35B-A3B-GGUF` via HF Xet (anonymous fallback on HTTP `401`) in parallel.
-4. **Server not running** → starts `llama-server` on remote `:18080` with `--load-mode mmap --lazy-mode on -fa on -ngl 99 --no-warmup --metrics` (guarded by runtime `--help` flag detection) plus the VRAM-tier settings above.
+4. **Server not running** → starts `llama-server` on remote `:18080` with `--load-mode mmap --lazy-mode on -fa on -ngl 99 --no-warmup --metrics` (guarded by runtime `--help` flag detection) plus the VRAM-tier settings above. If CUDA runs out of memory while reserving compute buffers (e.g. larger quants like `iq4-xs` on a 15 GiB T4), the launcher retries automatically: +8 `--n-cpu-moe` layers, then drop the MoE cache, then halve the context, then force single-parallel. Startup streams the live `llama-server` log while waiting for health (up to `600`s).
 5. **Port not forwarded** → opens `ssh -N -L` via `colab ssh --proxy-mode --force` with keepalives (`ControlMaster=no`, `ControlPath=none`, `ExitOnForwardFailure=yes`, `ServerAliveInterval=15`).
 6. **Broken (`3` consecutive failures)** → `colab stop` + rebuild from rule 2 (guarded by `--max-rebuilds`).
 
@@ -110,7 +111,7 @@ None of `/monitor`, `/_dashboard`, `/_status`, or `/metrics` reset the idle time
 
 ## Notebook usage
 
-Open [qwen4_colab.ipynb](qwen4_colab.ipynb) on a **T4 GPU + High-RAM** (or **L4**) runtime. Parameters in Cell 1: `QUANT` (default `"iq2-xxs"`), `CTX_SIZE` (`0` = auto), and `SCRIPT_SOURCE_URL` (raw GitHub `main` URL for `deploy_qwen4.py`).
+Open [qwen4_colab.ipynb](qwen4_colab.ipynb) on a **T4 GPU + High-RAM** (or **L4**) runtime. Parameters in Cell 1: `QUANT` (default `"iq4-xs"`), `CTX_SIZE` (`0` = auto), and `SCRIPT_SOURCE_URL` (raw GitHub `main` URL for `deploy_qwen4.py`).
 - Cell 1 installs and starts `http://127.0.0.1:18080/v1` (reusing `/content/deploy_qwen4.py` if present).
 - Cell 2 runs a `/v1/chat/completions` smoke test and prints timings.
 - Cell 3 checks `nvidia-smi` + `/content/llama-server.log` tail (`ACTION="status"`) or stops `llama-server` (`ACTION="stop"`).

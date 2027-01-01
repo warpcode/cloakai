@@ -15,7 +15,7 @@ Do not run a normal commit when any of the following is active:
 | Detached HEAD | Commit is not attached to any branch and is easy to lose | Confirm intentional detached commit or create/switch branch first |
 | Directly on default branch (`main` / `master`) | Bypasses PR/review workflow if branch protection or feature-branch flow is expected | Warn and confirm before committing directly |
 | Missing `user.name` / `user.email` | Commit fails or records wrong author identity | Configure identity before committing |
-| Branch behind upstream (`behind > 0`) | Commit diverges immediately from remote | Warn before committing; sync choice belongs to `git-expert` |
+| Branch behind upstream (`behind > 0`) | Commit diverges immediately from remote | Warn before committing; sync choice belongs to `git-merge-strategies` |
 
 ---
 

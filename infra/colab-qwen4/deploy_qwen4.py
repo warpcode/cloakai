@@ -20,6 +20,7 @@ import dataclasses
 import importlib.util
 import json
 import os
+import queue
 import re
 import select
 import shlex
@@ -54,6 +55,7 @@ QUANTS: dict[str, tuple[str, ...]] = {
     "iq2-xxs": ("UD-IQ2_XXS/*.gguf",),
     "iq2-m": ("UD-IQ2_M/*.gguf",),
     "iq3-xxs": ("UD-IQ3_XXS/*.gguf",),
+    "iq4-xs": ("UD-IQ4_XS/*.gguf",),
     "q4-k-m": ("UD-Q4_K_M/*.gguf",),
 }
 
@@ -64,7 +66,8 @@ T4_CPU_MOE: dict[str, tuple[int, int]] = {
     "iq2-xxs": (0, 0),
     "iq2-m": (6, 1024),
     "iq3-xxs": (12, 1024),
-    "q4-k-m": (20, 1024),
+    "iq4-xs": (24, 1024),
+    "q4-k-m": (32, 1024),
 }
 
 
@@ -294,7 +297,7 @@ def download_model(quant: str, models_dir: Path, hf_token: str | None = None) ->
     return first[0] if first else shards[0]
 
 
-def ensure_installed(quant: str = "iq2-xxs", work_dir: Path = DEFAULT_WORK_DIR, hf_token: str | None = None) -> tuple[Path, Path]:
+def ensure_installed(quant: str = "iq4-xs", work_dir: Path = DEFAULT_WORK_DIR, hf_token: str | None = None) -> tuple[Path, Path]:
     """Install llama-server and download the quant in parallel."""
     work_dir.mkdir(parents=True, exist_ok=True)
     name, vram_mib, ram_gib, cmaj, cmin = detect_gpu()
@@ -316,6 +319,71 @@ def _llama_flags(binary: Path, env: dict[str, str]) -> set[str]:
     return set(re.findall(r"(?<!\w)(--[a-zA-Z0-9-]+|-[a-zA-Z]{1,4})(?=[\s,=]|$)", (p.stdout or "") + (p.stderr or "")))
 
 
+def _is_cuda_oom(log_text: str) -> bool:
+    """Detect llama.cpp CUDA allocation failures that offloading more MoE can fix."""
+    low = log_text.lower()
+    return any(
+        needle in low
+        for needle in (
+            "out of memory",
+            "cudamalloc failed",
+            "failed to allocate cuda",
+            "failed to allocate compute",
+            "failed to allocate cuda0 buffer",
+        )
+    )
+
+
+def _next_oom_fallback(
+    n_cpu_moe: int,
+    cache_mib: int,
+    ctx: int,
+    parallel: int,
+    can_offload_moe: bool,
+) -> tuple[int, int, int, int] | None:
+    """Next conservative flags after OOM: offload more MoE -> shrink MoE cache -> shrink context."""
+    if can_offload_moe and n_cpu_moe < 64:
+        return min(64, max(8, n_cpu_moe + 8)), 0, ctx, parallel
+    if cache_mib > 0:
+        return n_cpu_moe, 0, ctx, parallel
+    if ctx > 8192:
+        return n_cpu_moe, cache_mib, max(8192, ctx // 2), parallel
+    if parallel > 1:
+        return n_cpu_moe, cache_mib, ctx, 1
+    return None
+
+
+def _stream_file_lines(path: Path, stop: threading.Event) -> None:
+    """Print lines appended to `path` as they arrive until `stop` is set."""
+    try:
+        fh = path.open("r", encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    with fh:
+        buf = ""
+        while True:
+            chunk = fh.read()
+            if chunk:
+                buf += chunk
+                while "\n" in buf:
+                    line, buf = buf.split("\n", 1)
+                    if line.strip():
+                        _log(f"  [llama] {line}")
+                if stop.is_set():
+                    rest = fh.read()
+                    buf += rest
+                    for line in buf.splitlines():
+                        if line.strip():
+                            _log(f"  [llama] {line}")
+                    return
+                continue
+            if stop.is_set():
+                if buf.strip():
+                    _log(f"  [llama] {buf.strip()}")
+                return
+            time.sleep(0.2)
+
+
 def start_server(
     quant: str,
     binary: Path,
@@ -324,9 +392,13 @@ def start_server(
     ctx_size: int | None = None,
     parallel: int | None = None,
     work_dir: Path = DEFAULT_WORK_DIR,
-    ready_timeout: int = 180,
+    ready_timeout: int = 600,
 ) -> int:
-    """Start llama-server detached with hardware-tuned flags and wait for /health."""
+    """Start llama-server detached with hardware-tuned flags and wait for /health.
+
+    If CUDA runs out of memory while reserving compute buffers, retry with more
+    MoE layers offloaded to CPU RAM (and progressively smaller caches/context).
+    """
     _, vram_mib, _, _, _ = detect_gpu()
     if vram_mib >= 36000:
         ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 131072, 0, 0, "q8_0", vram_mib < 60000
@@ -339,52 +411,93 @@ def start_server(
         ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 32768, 0, 0, "q4_0", True
 
     effective_parallel = parallel if parallel is not None else (4 if vram_mib >= 13000 else 1)
+    ctx = ctx_size or ctx
 
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = f"{binary.parent}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
     flags = _llama_flags(binary, env)
-    cmd = [
-        str(binary), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
-        "-ngl", "99", "--ctx-size", str(ctx_size or ctx), "--cache-type-k", "q8_0", "--cache-type-v", ctv,
-    ]
-    for opt, val in (("--load-mode", "mmap"), ("--lazy-mode", "on"), ("-fa", "on")):
-        if opt in flags:
-            cmd.extend([opt, val])
-    if "-np" in flags:
-        cmd.extend(["-np", str(effective_parallel)])
-    elif "--parallel" in flags:
-        cmd.extend(["--parallel", str(effective_parallel)])
-    if effective_parallel > 1 and "--kv-unified" in flags:
-        cmd.append("--kv-unified")
-    if offload_engram and "-ot" in flags:
-        cmd.extend(["-ot", "per_layer_token_embd=CPU"])
-    if "--no-warmup" in flags:
-        cmd.append("--no-warmup")
-    if "--metrics" in flags:
-        cmd.append("--metrics")
-    if n_cpu_moe > 0 and "--n-cpu-moe" in flags:
-        cmd.extend(["--n-cpu-moe", str(n_cpu_moe)])
-    if n_cpu_moe > 0 and cache_mib > 0 and "--moe-cache-mib" in flags:
-        cmd.extend(["--moe-cache-mib", str(cache_mib)])
+    can_offload_moe = "--n-cpu-moe" in flags
+
+    def _build_cmd(n_cpu_moe: int, cache_mib: int, ctx_len: int, n_parallel: int) -> list[str]:
+        cmd = [
+            str(binary), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
+            "-ngl", "99", "--ctx-size", str(ctx_len), "--cache-type-k", "q8_0", "--cache-type-v", ctv,
+        ]
+        for opt, val in (("--load-mode", "mmap"), ("--lazy-mode", "on"), ("-fa", "on")):
+            if opt in flags:
+                cmd.extend([opt, val])
+        if "-np" in flags:
+            cmd.extend(["-np", str(n_parallel)])
+        elif "--parallel" in flags:
+            cmd.extend(["--parallel", str(n_parallel)])
+        if n_parallel > 1 and "--kv-unified" in flags:
+            cmd.append("--kv-unified")
+        if offload_engram and "-ot" in flags:
+            cmd.extend(["-ot", "per_layer_token_embd=CPU"])
+        if "--no-warmup" in flags:
+            cmd.append("--no-warmup")
+        if "--metrics" in flags:
+            cmd.append("--metrics")
+        if n_cpu_moe > 0 and can_offload_moe:
+            cmd.extend(["--n-cpu-moe", str(n_cpu_moe)])
+        if n_cpu_moe > 0 and cache_mib > 0 and "--moe-cache-mib" in flags:
+            cmd.extend(["--moe-cache-mib", str(cache_mib)])
+        return cmd
 
     log_path = work_dir / "llama-server.log"
-    _log(f"Starting llama-server: {' '.join(cmd)}")
-    t0 = time.monotonic()
-    with log_path.open("wb") as logf:
-        proc = subprocess.Popen(cmd, env=env, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
-    deadline = time.monotonic() + ready_timeout
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"llama-server exited ({proc.returncode}):\n{_tail(log_path)}")
-        if is_server_running(port):
-            _log(f"llama-server ready in {time.monotonic() - t0:.1f}s (pid={proc.pid}, port={port})")
-            return proc.pid
-        time.sleep(0.5)
-    raise TimeoutError(f"llama-server did not become healthy in {ready_timeout}s:\n{_tail(log_path)}")
+    no_progress: tuple[int, int, int, int] | None = None
+    for attempt in range(1, 9):
+        cmd = _build_cmd(n_cpu_moe, cache_mib, ctx, effective_parallel)
+        _log(f"Starting llama-server: {' '.join(cmd)}")
+        t0 = time.monotonic()
+        with log_path.open("wb") as logf:
+            proc = subprocess.Popen(cmd, env=env, stdout=logf, stderr=subprocess.STDOUT, start_new_session=True)
+        tail_stop = threading.Event()
+        tail_thread = threading.Thread(target=_stream_file_lines, args=(log_path, tail_stop), daemon=True)
+        tail_thread.start()
+        exited: int | None = None
+        timed_out = False
+        try:
+            deadline = time.monotonic() + ready_timeout
+            while time.monotonic() < deadline:
+                code = proc.poll()
+                if code is not None:
+                    exited = code
+                    break
+                if is_server_running(port):
+                    _log(
+                        f"llama-server ready in {time.monotonic() - t0:.1f}s "
+                        f"(pid={proc.pid}, port={port}, n_cpu_moe={n_cpu_moe}, ctx={ctx}, np={effective_parallel})"
+                    )
+                    return proc.pid
+                time.sleep(0.5)
+            timed_out = exited is None
+            if timed_out:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+        finally:
+            tail_stop.set()
+            tail_thread.join(timeout=2.0)
+        if timed_out:
+            raise TimeoutError(f"llama-server did not become healthy in {ready_timeout}s:\n{_tail(log_path)}")
+        tail = _tail(log_path)
+        nxt = _next_oom_fallback(n_cpu_moe, cache_mib, ctx, effective_parallel, can_offload_moe) if _is_cuda_oom(tail) else None
+        if nxt is not None and nxt != no_progress:
+            _log(
+                f"llama-server OOM (n_cpu_moe={n_cpu_moe}, cache={cache_mib}MiB, ctx={ctx}); "
+                f"retrying with n_cpu_moe={nxt[0]}, cache={nxt[1]}MiB, ctx={nxt[2]}, np={nxt[3]}"
+            )
+            no_progress = (n_cpu_moe, cache_mib, ctx, effective_parallel)
+            n_cpu_moe, cache_mib, ctx, effective_parallel = nxt
+            continue
+        raise RuntimeError(f"llama-server exited ({exited}):\n{tail}")
+    raise RuntimeError(f"llama-server still out of memory after retries:\n{_tail(log_path)}")
 
 
 def ensure_remote_ready(
-    quant: str = "iq2-xxs",
+    quant: str = "iq4-xs",
     port: int = DEFAULT_REMOTE_PORT,
     ctx_size: int | None = None,
     parallel: int | None = None,
@@ -503,7 +616,9 @@ def build_ssh_forward_cmd(
 
 _METRIC_KEYS: dict[str, str] = {
     "llamacpp:prompt_tokens_total": "prompt_tokens_total",
+    "llamacpp:prompt_seconds_total": "prompt_seconds_total",
     "llamacpp:tokens_predicted_total": "tokens_predicted_total",
+    "llamacpp:tokens_predicted_seconds_total": "predicted_seconds_total",
     "llamacpp:prompt_tokens_seconds": "prompt_tok_s",
     "llamacpp:predicted_tokens_seconds": "decode_tok_s",
     "llamacpp:requests_processing": "requests_processing",
@@ -576,7 +691,12 @@ tick();setInterval(tick,3000);
 
 
 def parse_llama_metrics(text: str) -> dict[str, float]:
-    """Extract key operational gauges/counters from llama-server /metrics."""
+    """Extract key operational gauges/counters from llama-server /metrics.
+
+    Recent llama.cpp exposes the throughput gauges only transiently (they read 0
+    on most scrapes), so fall back to averaging the cumulative token/seconds
+    counters when the gauge is absent or zero.
+    """
     parsed: dict[str, float] = {}
     for raw in text.splitlines():
         line = raw.strip()
@@ -593,7 +713,32 @@ def parse_llama_metrics(text: str) -> dict[str, float]:
             parsed[key] = float(parts[1])
         except ValueError:
             continue
+    if not parsed.get("prompt_tok_s") and (secs := parsed.get("prompt_seconds_total", 0.0)) > 0:
+        parsed["prompt_tok_s"] = parsed.get("prompt_tokens_total", 0.0) / secs
+    if not parsed.get("decode_tok_s") and (secs := parsed.get("predicted_seconds_total", 0.0)) > 0:
+        parsed["decode_tok_s"] = parsed.get("tokens_predicted_total", 0.0) / secs
     return parsed
+
+
+def compute_kv_cache_ratio(slots: list[dict[str, Any]]) -> float | None:
+    """Estimate KV occupancy from llama-server /slots when /metrics omits it."""
+    used = 0.0
+    capacity = 0.0
+    for slot in slots:
+        if not isinstance(slot, dict):
+            continue
+        try:
+            n_ctx = float(slot.get("n_ctx") or 0)
+            n_tokens = float(slot.get("n_prompt_tokens") or 0)
+        except (TypeError, ValueError):
+            continue
+        # --kv-unified shares one KV pool sized to a slot's full n_ctx.
+        capacity = max(capacity, n_ctx)
+        if n_tokens > 0:
+            used += n_tokens
+    if capacity <= 0:
+        return None
+    return min(1.0, max(0.0, used / capacity))
 
 
 def _parse_request_target(first_bytes: bytes) -> tuple[str, str]:
@@ -757,7 +902,7 @@ class KeeperConfig:
     session: str = "qwen4"
     gpu: str = "T4"
     high_mem: bool = True
-    quant: str = "iq2-xxs"
+    quant: str = "iq4-xs"
     ctx_size: int | None = None
     parallel: int | None = None
     local_port: int = 8080
@@ -803,6 +948,8 @@ class ColabKeeper:
         self.rebuilds = 0
         self.state = "starting"
         self.last_error: str | None = None
+        self._prev_metric_counters: dict[str, float] | None = None
+        self._last_speeds: dict[str, float] = {}
         self.proxy.status_fn = self.status_snapshot
 
     def _fetch_metrics(self) -> dict[str, float]:
@@ -810,11 +957,42 @@ class ColabKeeper:
             return {}
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{self.ssh_port}/metrics", timeout=1.5) as resp:
-                if resp.status == 200:
-                    return parse_llama_metrics(resp.read().decode("utf-8", "replace"))
+                if resp.status != 200:
+                    return {}
+                parsed = parse_llama_metrics(resp.read().decode("utf-8", "replace"))
         except (urllib.error.URLError, TimeoutError, OSError):
-            pass
-        return {}
+            return {}
+
+        if "kv_cache_ratio" not in parsed:
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.ssh_port}/slots", timeout=1.5) as resp:
+                    if resp.status == 200:
+                        slots = json.loads(resp.read().decode("utf-8", "replace"))
+                        ratio = compute_kv_cache_ratio(slots) if isinstance(slots, list) else None
+                        if ratio is not None:
+                            parsed["kv_cache_ratio"] = ratio
+            except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+                pass
+
+        counters = ("prompt_tokens_total", "prompt_seconds_total", "tokens_predicted_total", "predicted_seconds_total")
+        prev = self._prev_metric_counters
+        if prev is not None:
+            if any(parsed.get(k, 0.0) < prev.get(k, 0.0) for k in counters):
+                self._last_speeds.clear()  # server restarted; counters reset
+                prev = None
+            else:
+                for speed_key, tok_key, sec_key in (
+                    ("prompt_tok_s", "prompt_tokens_total", "prompt_seconds_total"),
+                    ("decode_tok_s", "tokens_predicted_total", "predicted_seconds_total"),
+                ):
+                    dtok = parsed.get(tok_key, 0.0) - prev.get(tok_key, 0.0)
+                    dsec = parsed.get(sec_key, 0.0) - prev.get(sec_key, 0.0)
+                    if dtok > 0 and dsec > 0:
+                        self._last_speeds[speed_key] = dtok / dsec
+        for key, val in self._last_speeds.items():
+            parsed[key] = val
+        self._prev_metric_counters = {k: parsed.get(k, 0.0) for k in counters}
+        return parsed
 
     def status_snapshot(self) -> dict[str, Any]:
         idle_sec = self.proxy.idle_seconds()
@@ -876,14 +1054,131 @@ class ColabKeeper:
         self.proxy.ready_event.clear()
         self._run(["colab", "stop", "-s", self.cfg.session], check=False, capture=True, timeout=60)
 
+    def _run_annotated(
+        self,
+        label: str,
+        cmd: list[str],
+        *,
+        update_every: float = 10.0,
+        **run_kwargs: Any,
+    ) -> subprocess.CompletedProcess[str]:
+        """Run a blocking command while printing elapsed-time heartbeats."""
+        boxed: dict[str, Any] = {}
+
+        def _target() -> None:
+            try:
+                boxed["proc"] = self._run(cmd, **run_kwargs)
+            except BaseException as exc:  # propagate to caller thread
+                boxed["exc"] = exc
+
+        t0 = time.monotonic()
+        thread = threading.Thread(target=_target, daemon=True)
+        thread.start()
+        next_update = update_every
+        while True:
+            thread.join(timeout=0.25)
+            if not thread.is_alive():
+                break
+            elapsed = time.monotonic() - t0
+            if elapsed >= next_update:
+                _log(f"  ... {label} ({elapsed:.0f}s elapsed)")
+                next_update = elapsed + update_every
+        if "exc" in boxed:
+            raise boxed["exc"]
+        return boxed["proc"]
+
+    def _stream_command(
+        self,
+        label: str,
+        cmd: list[str],
+        *,
+        input_data: str | None = None,
+        timeout: float = 600,
+        update_every: float = 15.0,
+        line_prefix: str = "  [vm] ",
+    ) -> None:
+        """Run a command, logging its output lines live as they arrive."""
+        if self._run is not _run:
+            # Injected runner (unit tests): preserve synchronous behaviour.
+            proc = self._run_annotated(
+                label,
+                cmd,
+                check=True,
+                capture=True,
+                timeout=timeout,
+                input_data=input_data,
+                update_every=update_every,
+            )
+            for line in (proc.stdout or "").splitlines():
+                if line.strip():
+                    _log(f"{line_prefix}{line}")
+            return
+
+        env = os.environ.copy()
+        env["PYTHONUNBUFFERED"] = "1"
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.PIPE if input_data is not None else subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+            env=env,
+        )
+        if input_data is not None and proc.stdin is not None:
+            proc.stdin.write(input_data)
+            proc.stdin.close()
+        lines: "queue.Queue[str | None]" = queue.Queue()
+
+        def _reader() -> None:
+            try:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    lines.put(line.rstrip("\n"))
+            finally:
+                lines.put(None)
+
+        threading.Thread(target=_reader, daemon=True).start()
+        t0 = time.monotonic()
+        next_update = update_every
+        while True:
+            elapsed = time.monotonic() - t0
+            if elapsed >= timeout:
+                proc.kill()
+                raise TimeoutError(f"{label} timed out after {timeout:.0f}s")
+            try:
+                line = lines.get(timeout=min(0.5, max(0.05, timeout - elapsed)))
+            except queue.Empty:
+                if elapsed >= next_update:
+                    _log(f"  ... {label} ({elapsed:.0f}s elapsed)")
+                    next_update = elapsed + update_every
+                continue
+            if line is None:
+                break
+            if line.strip():
+                _log(f"{line_prefix}{line}")
+                next_update = time.monotonic() - t0 + update_every
+        rc = proc.wait()
+        if rc != 0:
+            raise subprocess.CalledProcessError(rc, cmd)
+
     def _create_session(self) -> None:
         cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", self.cfg.gpu]
         if self.cfg.high_mem:
             cmd.append("--high-mem")
-        _log(f"Creating session {self.cfg.session!r} ({self.cfg.gpu}, high_mem={self.cfg.high_mem})...")
-        self._run(cmd, check=True, capture=True, timeout=180)
+        _log(f"Creating session {self.cfg.session!r} ({self.cfg.gpu}, high_mem={self.cfg.high_mem})... (this can take 1-3 min)")
+        t0 = time.monotonic()
+        self._run_annotated(
+            f"waiting for session {self.cfg.session!r} to become ready",
+            cmd,
+            check=True,
+            capture=True,
+            timeout=180,
+        )
+        _log(f"Session {self.cfg.session!r} ready in {time.monotonic() - t0:.0f}s")
 
     def _ensure_remote(self) -> None:
+        _log(f"Uploading deploy script to session {self.cfg.session!r}...")
         self._run(["colab", "upload", "-s", self.cfg.session, str(self.cfg.script_path), DEFAULT_REMOTE_SCRIPT], check=True, capture=True, timeout=60)
         argv = ["python3", DEFAULT_REMOTE_SCRIPT, "--remote", "--quant", self.cfg.quant, "--port", str(self.cfg.remote_port)]
         if self.cfg.ctx_size is not None:
@@ -897,6 +1192,7 @@ class ColabKeeper:
                 with os.fdopen(fd, "w", encoding="utf-8") as f:
                     f.write(self.cfg.hf_token + "\n")
                 os.chmod(tp, 0o600)
+                _log(f"Uploading HF token to session {self.cfg.session!r}...")
                 self._run(["colab", "upload", "-s", self.cfg.session, str(tp), DEFAULT_REMOTE_TOKEN], check=True, capture=True, timeout=30)
             finally:
                 tp.unlink(missing_ok=True)
@@ -909,10 +1205,18 @@ class ColabKeeper:
             "[print(l, end='', flush=True) for l in p.stdout]\n"
             "sys.exit(p.wait())\n"
         )
-        proc = self._run(["colab", "exec", "-s", self.cfg.session, "--timeout", "0"], check=True, capture=True, timeout=600, input_data=code)
-        for line in (proc.stdout or "").splitlines():
-            if line.strip():
-                _log(f"  [vm] {line}")
+        _log(
+            f"Running remote bootstrap in {self.cfg.session!r} "
+            f"(quant={self.cfg.quant}; verify/install llama-server, check/download model, start server; "
+            "cold starts can take a few minutes)..."
+        )
+        self._stream_command(
+            f"remote bootstrap running in {self.cfg.session!r}",
+            ["colab", "exec", "-s", self.cfg.session, "--timeout", "0"],
+            input_data=code,
+            timeout=600,
+            update_every=15.0,
+        )
 
     def step(self) -> str:
         # Rule 1: idle >= idle_minutes -> destroy VM (zero cost until next POST).
@@ -1035,7 +1339,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--session", default="qwen4", help="Colab session name (default: qwen4).")
     p.add_argument("--gpu", default="T4", help="Colab GPU type (default: T4; e.g. L4, A100).")
     p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM (default: enabled).")
-    p.add_argument("--quant", default="iq2-xxs", choices=sorted(QUANTS), help="Quant slug (default: iq2-xxs).")
+    p.add_argument("--quant", default="iq4-xs", choices=sorted(QUANTS), help="Quant slug (default: iq4-xs).")
     p.add_argument("--ctx-size", type=int, default=None, help="Override context size.")
     p.add_argument("--parallel", "-np", type=int, default=None, help="Parallel llama-server slots sharing unified KV (default: 4 on GPU, 1 on CPU).")
     p.add_argument("--local-port", type=int, default=8080, help="Local client port (default: 8080).")

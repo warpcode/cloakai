@@ -55,7 +55,7 @@ class TestPrSyncScript(unittest.TestCase):
         self.assertIn("--base <ref>", res.stdout)
         self.assertNotIn("origin/master", res.stdout)
 
-    def test_git_expert_scripts_override_is_used(self):
+    def test_git_worktrees_scripts_override_is_used(self):
         override_dir = os.path.join(self.tmp_dir, "override-scripts")
         os.makedirs(override_dir)
         with open(os.path.join(override_dir, "worktrees.sh"), "w", encoding="utf-8") as f:
@@ -69,7 +69,7 @@ class TestPrSyncScript(unittest.TestCase):
         os.makedirs(wt_path, exist_ok=True)
 
         env = os.environ.copy()
-        env["GIT_EXPERT_SCRIPTS"] = override_dir
+        env["GIT_WORKTREES_SCRIPTS"] = override_dir
         res = subprocess.run(
             [PR_SYNC_SH, branch, "--abort"],
             capture_output=True,
@@ -79,10 +79,10 @@ class TestPrSyncScript(unittest.TestCase):
         self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
         self.assertIn("OVERRIDE_WORKTREES_USED", res.stdout)
 
-    def test_invalid_git_expert_scripts_override_fails(self):
+    def test_invalid_git_worktrees_scripts_override_fails(self):
         missing_dir = os.path.join(self.tmp_dir, "missing-scripts")
         env = os.environ.copy()
-        env["GIT_EXPERT_SCRIPTS"] = missing_dir
+        env["GIT_WORKTREES_SCRIPTS"] = missing_dir
         res = subprocess.run(
             [PR_SYNC_SH, "some-branch", "--abort"],
             capture_output=True,
@@ -90,7 +90,7 @@ class TestPrSyncScript(unittest.TestCase):
             env=env,
         )
         self.assertNotEqual(res.returncode, 0)
-        self.assertIn("Required git-expert helper script", res.stderr)
+        self.assertIn("Required git-worktrees helper script", res.stderr)
 
     def test_default_base_resolves_origin_head_main_and_syncs(self):
         repo, origin_bare = self._init_repo_with_origin("main")

@@ -54,4 +54,4 @@ Run scripts directly with `--help` or `--self-test` without reading source code:
 
 ## Composed Knowledge Centres
 
-Load domain references on demand rather than duplicating rules here: `code-engineering`, `code-security-audit`, `code-infra-docker`, `github`, `git-expert`, `changelog`, `jira`.
+Load domain references on demand rather than duplicating rules here: `code-engineering`, `code-security-audit`, `code-infra-docker`, `github`, `git-branch-strategies`, `git-worktrees`, `git-cli`, `changelog`, `jira`.
