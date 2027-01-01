@@ -97,7 +97,7 @@ Return: <Required summary schema — findings, files changed, gaps>
 - [<Architecture / Pattern Doc>](<url>) — <what it verifies>
 ````
 
-## Common Topologies
+### Common Topologies
 
 | Topology | Choose When | Gate Style |
 |---|---|---|

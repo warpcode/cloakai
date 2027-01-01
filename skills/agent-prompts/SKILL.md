@@ -33,7 +33,7 @@ Choose a prompt body structure based on **what the prompt does** (always-on cont
 | Isolated specialist running with no parent conversation history | **Specialist Role Persona** | `40–120` lines | `@references/roles-and-orchestrators.md` |
 | Coordinating multiple subagents or sequential handoffs | **Multi-Agent Orchestrator / Handoff** | `80–200` lines | `@references/roles-and-orchestrators.md` |
 | Specifying config schemas, I/O contracts, exit codes & recipes | **Technical Contract & Recipe Reference** | `120–350` lines | `@references/technical-contracts.md` |
-| Unattended scheduled coding run with no human & local clone only | **Scheduled / Unattended Agent** | standalone | `@references/roles-and-orchestrators.md` |
+| Unattended scheduled coding run with no human & local clone only | **Scheduled / Unattended Agent** | `100–250` lines (standalone) | `@references/roles-and-orchestrators.md` |
 
 ### Composability Rules
 
@@ -120,7 +120,7 @@ Start with the smallest rule set that fully defines expected outcomes. Add const
 - **Quantify vague adjectives**: Replace `"be concise"` or `"handle errors gracefully"` with bounded criteria (line/word cap, exact exit code, error shape, time window).
 - **Cite-or-abstain & clarify-before-act**: Require exact `file:line` pointers for factual claims and explicit abstention when evidence is missing; stop and ask before irreversible or high-blast-radius ambiguity.
 - **Pointer pattern & progressive disclosure**: Link canonical files instead of pasting large boilerplate blocks. Split bulky prompt bodies into focused references when progressive disclosure improves clarity, and stay within target platform budgets.
-- **Variable slots**: Use `{{UPPERCASE_SNAKE}}` inside Markdown code fences for dynamic template slots; keep terminology consistent (one concept, one term).
+- **Variable & placeholder slots**: Use `{{UPPERCASE_SNAKE}}` for runtime template variables interpolated by tools/scripts, and `<angle-bracket prose>` for human/LLM structural outline placeholders; keep terminology consistent (one concept, one term).
 
 ## Visual Diagrams (Mermaid.js Standard)
 
@@ -142,7 +142,7 @@ Start with the smallest rule set that fully defines expected outcomes. Add const
 - [ ] Stored-prompt envelope: `# <Name / Topic>` + purpose line, `## When to Use` (where applicable), `## Prerequisites` (where applicable), `## Maintenance Guide`, and `## References` (where external sources apply)
 - [ ] Right altitude: heuristics + concrete examples, zero hypothetical-rule bloat
 - [ ] Zero textbook fluff, TOC bloat, or `"think step by step"` scaffolding
-- [ ] Atomic imperative bullets, paired Good/Bad examples, and purpose-built tables
+- [ ] Atomic imperative bullets, purpose-built tables, and paired Good/Bad examples where applicable
 - [ ] Proactive `Gotchas` separated from reactive `Troubleshooting` where applicable
 - [ ] Cite-or-abstain grounding and clarify-before-act gate where applicable
 - [ ] Zero prompt-framing leakage instructions; valid quoted Mermaid.js labels (no ASCII art)

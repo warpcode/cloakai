@@ -1,6 +1,6 @@
-# Workflows, Checklists & Parameterized Prompt Structures
+# Workflows, Checklists, Parameterized & Discovery Prompt Structures
 
-Body skeletons for task guides, phase-gated workflows, audit/verification checklists, and parameterized prompts. Every skeleton follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../agent-skills/SKILL.md` and `../agent-commands/SKILL.md`.
+Body skeletons for task guides, phase-gated workflows, audit/verification checklists, parameterized prompts, and guided discovery / interview protocols. Every skeleton follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../agent-skills/SKILL.md` and `../agent-commands/SKILL.md`.
 
 ## 1. Flexible Task Guide / Runbook
 
@@ -17,7 +17,7 @@ One-sentence statement of what this guide enables.
 - Use when <scenario 2>.
 - Do NOT use for <adjacent task — point to right guide>.
 
-## Prerequisites
+## Prerequisites *(optional)*
 - <Required skill, MCP server, tool, CLI/command, or auth/config> — `<check or install command>`
 
 ## Procedure (or Decision Guidelines)
@@ -182,7 +182,7 @@ One-line summary of what this parameterized task produces.
 ## 5. Guided Discovery / Interview Protocol
 
 - **Use when**: Requirements, boundaries, or trade-offs must be uncovered interactively before producing a design, plan, or spec (e.g., scoping, architecture discovery, requirements interviews).
-- **Avoid when**: All inputs are already known or the task runs unattended (use a **Parameterized Prompt** or **Scheduled Maintenance Agent**).
+- **Avoid when**: All inputs are already known or the task runs unattended (use a **Parameterized Task Prompt** or **Scheduled / Unattended Agent**).
 
 ```markdown
 # <Discovery Topic>

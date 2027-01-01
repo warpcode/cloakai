@@ -21,11 +21,8 @@ One-sentence definition of what `<System>` does and its core guarantee (e.g., de
 - <Required runtime, CLI, MCP server, tool, or auth/config> — `<check command>`
 
 ## Layout
-```text
-<root>/
-├── <config-file>      # What it configures
-└── <impl-or-script>   # Implementation / entrypoints
-```
+- `<root>/<config-file>` — What it configures
+- `<root>/<impl-or-script>` — Implementation / entrypoints
 
 ## Config / Schema
 ```<json|yaml|toml>
