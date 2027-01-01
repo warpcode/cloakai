@@ -133,7 +133,7 @@ bash <skill-dir>/scripts/sync.sh --dry-run
 # Sync the current branch against its upstream
 bash <skill-dir>/scripts/sync.sh
 
-# Merge the auto-detected default branch into a PR branch (prompts for confirmation first)
+# Merge the auto-detected default branch into a PR branch and push (obtain user approval first)
 bash <skill-dir>/scripts/pr_sync.sh 123
 ```
 
@@ -177,8 +177,8 @@ user approval, and use `--run-validate` only for trusted branches.
 
 - Update this skill if `scripts/sync.sh` or `scripts/pr_sync.sh` change their
   flags, defaults, or push behavior.
-- Keep routing in `git-expert`, `git-commit`, and `github` pointing here for
-  merge-type questions without duplicating the full decision matrix there.
+- Keep routing in `git-expert` pointing here for merge-type questions without
+  duplicating the full decision matrix there.
 - Re-validate `evals/skills/git-merge-strategies/evals.json` with
   `python3 scripts/evals.py evals/skills/git-merge-strategies/evals.json --mode schema`
   after editing the description or workflow steps.

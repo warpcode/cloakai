@@ -97,14 +97,12 @@ GIT_EXPERT_SCRIPTS="${GIT_EXPERT_SCRIPTS:-$SCRIPT_DIR/../../git-expert/scripts}"
 
 resolve_git_expert_script() {
   local name="$1"
-  local candidate
-  for candidate in "$GIT_EXPERT_SCRIPTS/$name" "$SCRIPT_DIR/../../git-expert/scripts/$name"; do
-    if [[ -f "$candidate" ]]; then
-      echo "$candidate"
-      return 0
-    fi
-  done
-  echo "Error: Required git-expert helper script '$name' not found (set GIT_EXPERT_SCRIPTS)." >&2
+  local candidate="$GIT_EXPERT_SCRIPTS/$name"
+  if [[ -f "$candidate" ]]; then
+    echo "$candidate"
+    return 0
+  fi
+  echo "Error: Required git-expert helper script '$name' not found in '$GIT_EXPERT_SCRIPTS' (set GIT_EXPERT_SCRIPTS)." >&2
   return 1
 }
 
