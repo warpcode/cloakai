@@ -28,12 +28,15 @@ reference file before responding:
 |----------|----------------|------|
 | CLI syntax, triage, recovery | `@references/cli-commands.md` | Command syntax, status/diff/log, detached HEAD, reflog, rebase recovery, stash |
 | Merge conflict resolution | `@references/merge-conflicts.md` | Conflict markers, resolution strategies, merge vs rebase conflicts, abort options |
-| Merge strategies | `@references/merge-strategies.md` | Explicit merges, fast-forward, rebase, squash-on-merge, decision matrix |
 | Branch strategies & handling | `@references/branching-strategies.md` | Mainline/trunk, GitHub Flow, Git Flow, epic-tree & dependency-stacked branching, naming rules, merge vs rebase |
 | Worktrees & isolation | `@references/worktrees.md` | Detect existing isolation, native vs manual worktrees, `.gitignore` safety, worktree lifecycle |
 
 For commit subject/body formatting, Conventional Commit types, or staged-diff
 commit message drafting, route to `git-commit-message`.
+
+For merge type selection (explicit, fast-forward, rebase, squash-on-merge),
+decision matrices, or merge-sync script automation, route to
+`git-merge-strategies`.
 
 Read only the reference(s) needed for the query. Never load all references
 upfront.
@@ -53,13 +56,14 @@ Run bundled helper scripts relative to this skill's root directory (`<skill-dir>
 | `@scripts/repo_overview.sh` | One-shot repo state: remotes, recent commits, tags, worktrees, stashes, config | "Give me the lay of the land" |
 | `@scripts/merge_state.sh` | Detect in-progress merge/rebase/cherry-pick/revert/bisect + conflict files + recovery commands | "Am I mid-merge?", "What's conflicting?", recovery triage |
 | `@scripts/stash.sh` | Stash list with message, age, changed files (optional `--older-than N`, `--drop`) | "What's in my stash?", stash inspection/cleanup |
-| `@scripts/sync.sh` | Safe remote rebase sync (fetch, auto-stash tracked modifications, rebase non-interactively, pop stash, preserve untracked files) | "Pull/sync latest changes", "sync branch with remote" |
 | `@scripts/push.sh` | Safe push with preflight commit preview and status reporting | "Push commits", "push branch" |
 | `@scripts/repo_size.sh` | Object count & repo size report (optional `--aggressive` maintenance) | "How big is the repo?", git object statistics/cleanup |
 | `@scripts/audit_repo_branches.py` | Classify every remote branch as `KEEP`/`DELETE_MERGED`/`DELETE_STALE`/`SUPERSEDED`/`REVIEW`/`REVIEW_STALE` against `--base <ref>` (defaults to repo default branch, or pass an epic/parent ref); detects sibling conflicts; emits ready-to-run delete commands for safe branches (`--repo`, `--base`, `--json`, `--fetch`). Requires network access for `gh`; if blocked by sandbox restrictions, report the block and only retry outside the sandbox when authorized. | "Which branches are obsolete?", "which of these two PR branches wins?", pre-prune cleanup |
 | `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees (`[-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--remove <path>] [--raw]`) | Setting up, inspecting, or cleaning up worktrees |
 | `@scripts/wt_test.sh` | Run a command or test suite inside an isolated worktree with an execution summary | Running builds/tests inside a worktree |
-| `@scripts/pr_sync.sh` | Synchronize a PR branch with a base ref (`--base <ref>`, defaulting to the auto-detected repository default branch) inside an isolated worktree | Updating a PR branch with conflicts or validating before push |
+
+For merge-sync automation (`sync.sh` and `pr_sync.sh`), use the
+`git-merge-strategies` skill.
 
 ### Default branch
 Never hard-code `main` or `master`. Resolve it first:

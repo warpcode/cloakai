@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit and integration tests for pr_sync.sh in git-expert skill."""
+"""Unit and integration tests for pr_sync.sh in git-merge-strategies skill."""
 
 import os
 import shutil

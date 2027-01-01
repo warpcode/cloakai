@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# pr_sync.sh - Synchronize a PR branch with a base ref in an isolated worktree
+# pr_sync.sh - Synchronize a PR branch with a base ref in an isolated worktree.
+# Uses the worktree helpers from the sibling git-expert skill.
 set -euo pipefail
 export GH_PAGER=""
 export PAGER=cat
@@ -92,6 +93,23 @@ REPO_ARGS=()
 [[ -n "$REPO" ]] && REPO_ARGS=(--repo "$REPO")
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GIT_EXPERT_SCRIPTS="${GIT_EXPERT_SCRIPTS:-$SCRIPT_DIR/../../git-expert/scripts}"
+
+resolve_git_expert_script() {
+  local name="$1"
+  local candidate
+  for candidate in "$GIT_EXPERT_SCRIPTS/$name" "$SCRIPT_DIR/../../git-expert/scripts/$name"; do
+    if [[ -f "$candidate" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  echo "Error: Required git-expert helper script '$name' not found (set GIT_EXPERT_SCRIPTS)." >&2
+  return 1
+}
+
+WORKTREES_SH="$(resolve_git_expert_script worktrees.sh)"
+WT_TEST_SH="$(resolve_git_expert_script wt_test.sh)"
 
 # Resolve branch name if numeric PR
 if [[ "$TARGET" =~ ^[0-9]+$ ]]; then
@@ -119,7 +137,7 @@ if [[ $ABORT -eq 1 ]]; then
   if [[ -d "$WT_PATH" ]]; then
     echo "Aborting merge and cleaning up worktree at $WT_PATH..."
     git -C "$WT_PATH" merge --abort 2>/dev/null || true
-    bash "$SCRIPT_DIR/worktrees.sh" --remove "$WT_PATH"
+    bash "$WORKTREES_SH" --remove "$WT_PATH"
     echo "Worktree removed."
   else
     echo "No worktree found at $WT_PATH."
@@ -147,7 +165,7 @@ if [[ $CONTINUE -eq 1 ]]; then
 
   echo "Running validation suite in worktree..."
   if [[ $RUN_VALIDATE -eq 1 && -f "$WT_PATH/validate.sh" ]]; then
-    bash "$SCRIPT_DIR/wt_test.sh" "$WT_PATH" ./validate.sh
+    bash "$WT_TEST_SH" "$WT_PATH" ./validate.sh
   elif [[ -f "$WT_PATH/validate.sh" ]]; then
     echo "Skipping validate.sh (pass --run-validate only for trusted branches)."
   else
@@ -158,7 +176,7 @@ if [[ $CONTINUE -eq 1 ]]; then
   git -C "$WT_PATH" push origin "$BRANCH"
 
   echo "Cleaning up worktree..."
-  bash "$SCRIPT_DIR/worktrees.sh" --remove "$WT_PATH"
+  bash "$WORKTREES_SH" --remove "$WT_PATH"
   echo "✓ Successfully synced, validated, and pushed $BRANCH."
   exit 0
 fi
@@ -177,13 +195,13 @@ if [[ "$BASE_REF" == */* ]]; then
 fi
 
 echo "Creating isolated worktree at $WT_PATH..."
-bash "$SCRIPT_DIR/worktrees.sh" --create "$BRANCH" --base "origin/$BRANCH" --path "$WT_PATH"
+bash "$WORKTREES_SH" --create "$BRANCH" --base "origin/$BRANCH" --path "$WT_PATH"
 
 echo "Attempting to merge $BASE_REF into $BRANCH..."
 if git -C "$WT_PATH" merge "$BASE_REF" --no-edit; then
   echo "Merge succeeded cleanly. Running validation suite..."
   if [[ $RUN_VALIDATE -eq 1 && -f "$WT_PATH/validate.sh" ]]; then
-    bash "$SCRIPT_DIR/wt_test.sh" "$WT_PATH" ./validate.sh
+    bash "$WT_TEST_SH" "$WT_PATH" ./validate.sh
   elif [[ -f "$WT_PATH/validate.sh" ]]; then
     echo "Skipping validate.sh (pass --run-validate only for trusted branches)."
   fi
@@ -192,7 +210,7 @@ if git -C "$WT_PATH" merge "$BASE_REF" --no-edit; then
   git -C "$WT_PATH" push origin "$BRANCH"
 
   echo "Cleaning up worktree..."
-  bash "$SCRIPT_DIR/worktrees.sh" --remove "$WT_PATH"
+  bash "$WORKTREES_SH" --remove "$WT_PATH"
   echo "✓ Successfully merged $BASE_REF into $BRANCH and pushed cleanly."
 else
   echo ""

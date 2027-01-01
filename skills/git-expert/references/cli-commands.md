@@ -74,7 +74,7 @@ diffs in MD code blocks, logs as bullet lists, metadata as key-value pairs.
 |-----------|---------|-------|
 | List remotes | `git remote -v` | |
 | Fetch remote refs | `git fetch` | Updates remote-tracking refs only |
-| Fetch + merge | `git pull` | Defaults to merge — see `@references/merge-strategies.md` |
+| Fetch + merge | `git pull` | Defaults to merge — see `git-merge-strategies` |
 | Fetch + rebase | `git pull --rebase` | Linear history |
 | Push branch | `git push` | ⚠️ Requires user permission |
 | Push + set upstream | `git push -u origin <branch>` | First push of a new branch |
@@ -85,7 +85,7 @@ diffs in MD code blocks, logs as bullet lists, metadata as key-value pairs.
 
 | Operation | Command | Notes |
 |-----------|---------|-------|
-| Merge a branch | `git merge <branch>` | See `@references/merge-strategies.md` |
+| Merge a branch | `git merge <branch>` | See `git-merge-strategies` |
 | Abort a merge | `git merge --abort` | |
 | Rebase onto branch | `git rebase <branch>` | ⚠️ Never on shared branches |
 | Abort a rebase | `git rebase --abort` | |

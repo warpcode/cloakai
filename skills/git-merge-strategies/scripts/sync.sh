@@ -146,7 +146,7 @@ fi
 
 STASHED=0
 if [[ "$HAS_CHANGES" -eq 1 ]]; then
-  STASH_MSG="git-expert-sync-$(date +%s)"
+  STASH_MSG="git-merge-strategies-sync-$(date +%s)"
   # Do NOT use -u or -a: leave untracked files completely untouched!
   if git stash push -m "$STASH_MSG" --quiet; then
     # Verify stash was created
