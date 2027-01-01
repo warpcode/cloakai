@@ -227,5 +227,5 @@ For push workflow automation, use `git-cli` (`scripts/push.sh`). For merging a b
 ## Maintenance Guide
 
 - Update this skill if branching conventions, parent-selection rules, or bundled script flags change.
-- Keep `git-expert`, `git-merge-strategies`, `git-merge-conflicts`, and `github` routing aligned with this skill without duplicating full procedures.
+- Keep `git-merge-strategies`, `git-merge-conflicts`, and `github` routing aligned with this skill without duplicating full procedures.
 - Re-validate `evals/skills/git-branch-strategies/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-branch-strategies/evals.json` after editing the description or workflow steps.

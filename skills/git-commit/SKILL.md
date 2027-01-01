@@ -149,6 +149,5 @@ Present a concise summary before mutating anything:
 - `git-cli` — large-diff triage (`git-diff-triage.py`), CLI status/history, and pushing (`push.sh`).
 - `git-branch-strategies` — branching, parent selection, and branch cleanup.
 - `git-worktrees` — worktree isolation and tests inside worktrees.
-- `git-expert` — routing hub for local Git operations and shared safety rules.
 - `git-commit-message` — commit message format and wording (only when requested).
 - `code-security-audit` — deeper review when sensitive files or secret hits require investigation.

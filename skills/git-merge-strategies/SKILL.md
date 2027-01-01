@@ -177,7 +177,7 @@ user approval, and use `--run-validate` only for trusted branches.
 
 - Update this skill if `scripts/sync.sh` or `scripts/pr_sync.sh` change their
   flags, defaults, or push behavior.
-- Keep routing in `git-expert` and `git-branch-strategies` pointing here for
+- Keep routing in `git-branch-strategies` and other Git skills pointing here for
   merge-type questions without duplicating the full decision matrix there.
 - Keep `scripts/pr_sync.sh` aligned with the sibling `git-worktrees` scripts if
   their flags or locations change.

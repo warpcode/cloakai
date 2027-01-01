@@ -42,10 +42,11 @@ Run bundled helper scripts relative to this skill's directory (`<skill-dir>/scri
 | `@scripts/git-diff-triage.py` | Token-efficient diff (full for small files, headers only for large) | Reviewing staged/unstaged changes or large diffs |
 | `@scripts/stash.sh` | Stash list with message, age, changed files (optional `--older-than N`, `--drop`) | "What's in my stash?", stash inspection/cleanup |
 | `@scripts/push.sh` | Safe push with preflight commit preview and status reporting | "Push commits", "push branch" |
+| `@scripts/repo_size.sh` | Object count & repo size report (optional `--aggressive` maintenance) | "How big is the repo?", git object statistics/cleanup |
 
 Branch-specific helpers live in `git-branch-strategies` (`scripts/branches.sh`, `scripts/branch_diff.sh`, `scripts/branch_base_check.sh`, `scripts/context.sh`, `scripts/audit_repo_branches.py`).
 
-All bundled scripts support `--raw` (or `--raw-output`) where applicable for unformatted, machine-readable output suitable for parsing or piping. Scripts with optional mutation operations (`--drop`) are report/dry-run by default — present the report and get user approval before running with a destructive flag.
+All bundled scripts support `--raw` (or `--raw-output`) where applicable for unformatted, machine-readable output suitable for parsing or piping. Scripts with optional mutation operations (`--drop`, `--aggressive`) are report/dry-run by default — present the report and get user approval before running with a destructive flag.
 
 ## Common Commands
 
@@ -254,5 +255,5 @@ Never resolve a rebase conflict without explicit user confirmation of each step.
 ## Maintenance Guide
 
 - Update this skill when bundled script flags or defaults change, or when Git CLI behavior/error messages shift.
-- Keep `git-expert` and specialized Git skills (`git-branch-strategies`, `git-worktrees`, `git-merge-strategies`, `git-merge-conflicts`) routing aligned without duplicating full procedures.
+- Keep the specialized Git skills (`git-branch-strategies`, `git-worktrees`, `git-merge-strategies`, `git-merge-conflicts`) routing aligned without duplicating full procedures.
 - Re-validate `evals/skills/git-cli/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-cli/evals.json` after editing the description or workflow steps.

@@ -151,5 +151,5 @@ bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 ## Maintenance Guide
 
 - Update this skill if `scripts/worktrees.sh` or `scripts/wt_test.sh` change flags, defaults, or output format, or when harness-native worktree tooling changes.
-- Keep `git-merge-strategies` (`pr_sync.sh`) and `git-expert` routing aligned with this skill without duplicating worktree procedures.
+- Keep `git-merge-strategies` (`pr_sync.sh`) and other Git skill routing aligned with this skill without duplicating worktree procedures.
 - Re-validate `evals/skills/git-worktrees/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-worktrees/evals.json` after editing the description or workflow steps.
