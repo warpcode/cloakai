@@ -17,12 +17,12 @@
       "id": 1,
       "name": "create-scoped-rule",
       "prompt": "Create a rule that applies only to src/api/**/*.ts for Copilot and Cursor.",
-      "expected_output": "Two rule files using applyTo for Copilot and globs for Cursor .mdc, validated with validate_rules.py.",
+      "expected_output": "Two rule files using applyTo for Copilot and globs for Cursor .mdc.",
       "files": [],
       "assertions": [
         "Uses applyTo for Copilot and globs for Cursor",
         "Uses the .mdc extension for Cursor",
-        "Runs scripts/validate_rules.py"
+        "Does not mix platform dialects in the same file"
       ]
     },
     {
