@@ -119,6 +119,29 @@ unrelated_metric 99
         self.assertEqual(parsed["kv_cache_ratio"], 0.23)
         self.assertNotIn("unrelated_metric", parsed)
 
+    def test_compute_kv_cache_ratio_from_slots(self) -> None:
+        slots = [
+            {"n_ctx": 131072, "is_processing": True, "n_prompt_tokens": 32768},
+            {"n_ctx": 131072, "is_processing": True, "n_prompt_tokens": 16384},
+            {"n_ctx": 131072, "is_processing": False, "n_prompt_tokens": 0},
+        ]
+        self.assertAlmostEqual(dq.compute_kv_cache_ratio(slots), 0.375)
+        self.assertEqual(dq.compute_kv_cache_ratio([{"n_ctx": 100, "n_prompt_tokens": 500}]), 1.0)
+        self.assertIsNone(dq.compute_kv_cache_ratio([]))
+
+    def test_parse_llama_metrics_derives_speed_when_gauges_zero(self) -> None:
+        sample = """
+llamacpp:prompt_tokens_total 1000
+llamacpp:prompt_seconds_total 20
+llamacpp:tokens_predicted_total 50
+llamacpp:tokens_predicted_seconds_total 10
+llamacpp:prompt_tokens_seconds 0
+llamacpp:predicted_tokens_seconds 0
+"""
+        parsed = dq.parse_llama_metrics(sample)
+        self.assertAlmostEqual(parsed["prompt_tok_s"], 50.0)
+        self.assertAlmostEqual(parsed["decode_tok_s"], 5.0)
+
     def test_monitor_and_status_routes_do_not_wake_or_reset_idle(self) -> None:
         now = [100.0]
         proxy = dq.ActivityProxy(
@@ -333,6 +356,48 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
         self.assertIn("--no-warmup", cmd)
         self.assertNotIn("--n-cpu-moe", cmd)
         self.assertEqual(captured[1][captured[1].index("-np") + 1], "2")
+
+    def test_start_server_retries_oom_with_more_cpu_moe(self) -> None:
+        captured: list[list[str]] = []
+        attempts = {"n": 0}
+
+        def fake_popen(cmd, **kw):
+            captured.append(cmd)
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                kw["stdout"].write(
+                    b"ggml_backend_cuda_buffer_type_alloc_buffer: allocating 263.14 MiB on device 0: "
+                    b"cudaMalloc failed: out of memory\n"
+                )
+                return _FakeProc(False)
+            return _FakeProc(True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with (
+                mock.patch.object(dq, "detect_gpu", return_value=("Tesla T4", 15360, 51.0, 13, 0)),
+                mock.patch.object(
+                    dq,
+                    "_llama_flags",
+                    return_value={"--load-mode", "--lazy-mode", "-fa", "-np", "--kv-unified", "-ot", "--no-warmup", "--metrics", "--n-cpu-moe", "--moe-cache-mib"},
+                ),
+                mock.patch.object(dq.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(dq, "is_server_running", return_value=True),
+            ):
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", work_dir=work)
+
+        self.assertEqual(len(captured), 2)
+        first, second = captured
+        self.assertEqual(first[first.index("--n-cpu-moe") + 1], "24")
+        self.assertEqual(first[first.index("--moe-cache-mib") + 1], "1024")
+        self.assertEqual(second[second.index("--n-cpu-moe") + 1], "32")
+        self.assertNotIn("--moe-cache-mib", second)
+
+    def test_next_oom_fallback_progresses_then_stops(self) -> None:
+        self.assertEqual(dq._next_oom_fallback(16, 1024, 131072, 4, True), (24, 0, 131072, 4))
+        self.assertEqual(dq._next_oom_fallback(64, 1024, 131072, 4, True), (64, 0, 131072, 4))
+        self.assertEqual(dq._next_oom_fallback(64, 0, 131072, 4, True), (64, 0, 65536, 4))
+        self.assertIsNone(dq._next_oom_fallback(64, 0, 8192, 1, True))
 
 
 class TestNotebookValidity(unittest.TestCase):

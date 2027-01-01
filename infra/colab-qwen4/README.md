@@ -13,7 +13,7 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
   --session qwen4 \
   --gpu T4 \
   --high-mem \
-  --quant iq2-xxs \
+  --quant iq4-xs \
   --local-port 8082 \
   --idle-minutes 60
 ```
@@ -25,7 +25,7 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
 1. **Idle ≥ `--idle-minutes` (default `60`)** → `colab stop` (zero compute cost until next `POST` inference request).
 2. **No session** → `colab new --gpu <gpu> [--high-mem]`.
 3. **No binary / model** → downloads prebuilt CUDA tarball (`<= host driver`, e.g. `cuda-12.8` on Colab's CUDA `13.0` driver) + `unsloth/Qwen4-35B-A3B-GGUF` via HF Xet (anonymous fallback on HTTP `401`) in parallel.
-4. **Server not running** → starts `llama-server` on remote `:18080` (Colab occupies `:8080`) with **128k (`131072`) unified KV context**, **`-np 4` parallel slots** (override via `--parallel`), and full-GPU T4 flags (`-ngl 99 --kv-unified --no-warmup -fa on --metrics -ot per_layer_token_embd=CPU`). Qwen4's 3:1 recurrent/full-attention hybrid (only 10 full-attention layers, 2 KV heads × 256 dim) keeps the 128k `q8_0`/`q4_0` KV cache compact.
+4. **Server not running** → starts `llama-server` on remote `:18080` (Colab occupies `:8080`) with **128k (`131072`) unified KV context**, **`-np 4` parallel slots** (override via `--parallel`), and full-GPU T4 flags (`-ngl 99 --kv-unified --no-warmup -fa on --metrics -ot per_layer_token_embd=CPU`). Qwen4's 3:1 recurrent/full-attention hybrid (only 10 full-attention layers, 2 KV heads × 256 dim) keeps the 128k `q8_0`/`q4_0` KV cache compact. If CUDA runs out of memory (e.g. larger quants like `iq4-xs` on a 15 GiB T4), the launcher automatically retries with +8 `--n-cpu-moe` layers, then disables the MoE cache, then halves context/parallelism.
 5. **Port not forwarded** → opens `ssh -N -L` via `colab ssh --proxy-mode --force` with keepalives (`ControlMaster=no`, `ControlPath=none`).
 6. **Broken (`3` consecutive failures)** → `colab stop` + rebuild from rule 2 (guarded by `--max-rebuilds`).
 
