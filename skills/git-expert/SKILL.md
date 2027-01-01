@@ -24,25 +24,18 @@ reference file before responding:
 | Sub-domain | Reference file | When |
 |----------|----------------|------|
 | CLI syntax, triage, recovery | `@references/cli-commands.md` | Command syntax, status/diff/log, detached HEAD, reflog, rebase recovery, stash |
-<<<<<<< HEAD
-| Merge conflict resolution | `@references/merge-conflicts.md` | Conflict markers, resolution strategies, merge vs rebase conflicts, abort options |
-=======
-| Merge strategies | `@references/merge-strategies.md` | Explicit merges, fast-forward, rebase, squash-on-merge, decision matrix |
->>>>>>> main
 | Branch strategies & handling | `@references/branching-strategies.md` | Mainline/trunk, GitHub Flow, Git Flow, epic-tree & dependency-stacked branching, naming rules, merge vs rebase |
 | Worktrees & isolation | `@references/worktrees.md` | Detect existing isolation, native vs manual worktrees, `.gitignore` safety, worktree lifecycle |
 
 For commit subject/body formatting, Conventional Commit types, or staged-diff
 commit message drafting, route to `git-commit-message`.
 
-<<<<<<< HEAD
 For merge type selection (explicit, fast-forward, rebase, squash-on-merge),
 decision matrices, or merge-sync script automation, route to
 `git-merge-strategies`.
-=======
+
 For merge, rebase, cherry-pick, or revert conflict resolution, conflict markers,
 and abort/recovery workflows, route to `git-merge-conflicts`.
->>>>>>> main
 
 Read only the reference(s) needed for the query. Never load all references
 upfront.

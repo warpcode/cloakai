@@ -147,7 +147,7 @@ user approval, and use `--run-validate` only for trusted branches.
 - NEVER force-push without `--force-with-lease` and user confirmation.
 - NEVER run `git commit` or `git push` without explicit user permission.
 - Recover from botched rebases with `git rebase --abort` or the reflog (see
-  `git-expert` conflict recovery guidance).
+  `git-merge-conflicts`).
 - Run rebase and other Git commands non-interactively (`GIT_EDITOR=true` or
   `-c core.editor=true`) so an editor never hangs.
 
@@ -169,8 +169,8 @@ user approval, and use `--run-validate` only for trusted branches.
 - [ ] Merge type matches project conventions or the decision matrix.
 - [ ] Shared/public branches were not rebased or force-pushed.
 - [ ] User approved any destructive, commit, push, or history-rewriting action.
-- [ ] Any conflicts were routed to `git-expert` conflict resolution rather than
-      resolved blindly.
+- [ ] Any conflicts were routed to `git-merge-conflicts` rather than resolved
+      blindly.
 - [ ] Working tree/worktree left clean after scripted sync operations.
 
 ## Maintenance Guide
