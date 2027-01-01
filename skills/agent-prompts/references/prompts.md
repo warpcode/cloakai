@@ -1,6 +1,6 @@
 # Authoring Prompts & Visual Diagrams
 
-Universal principles for writing system prompts, task instructions, and diagrams on modern reasoning and agentic models. Choose the container artifact (`SKILL.md`, `.agent.md`, `.prompt.md`, or rule file) first via `../agent-skills/references/artifact-decision-matrix.md`.
+Universal principles for writing system prompts, task instructions, and diagrams on modern reasoning and agentic models. Choose the container artifact (`SKILL.md`, `.agent.md`, `.prompt.md`, or rule file) first via `../agent-skills/SKILL.md`.
 
 For scheduled unattended repository agents (`bolt`, `sentinel`, `ratchet`, `docs-auditor`, `flake-hunter`, `release-scribe`, `test-smith`, `workflow-warden`), see `@references/prompts/maintenance-agents.md`.
 
