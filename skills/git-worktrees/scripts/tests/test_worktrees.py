@@ -100,6 +100,27 @@ class TestWorktreesScript(unittest.TestCase):
         self.assertEqual(res.returncode, 0)
         self.assertTrue(os.path.exists(wt_path))
 
+    def test_default_report_does_not_prune_stale_metadata(self):
+        wt_path = os.path.join(self.tmpdir, "wt-stale-keep")
+        self.git("worktree", "add", "-b", "feature-stale-keep", wt_path)
+        shutil.rmtree(wt_path)
+
+        res = self.run_script()
+        self.assertEqual(res.returncode, 0)
+        self.assertIn("pass --prune", res.stdout)
+        porcelain = self.git("worktree", "list", "--porcelain")
+        self.assertIn(wt_path, porcelain)
+
+    def test_prune_flag_prunes_stale_metadata(self):
+        wt_path = os.path.join(self.tmpdir, "wt-stale-prune")
+        self.git("worktree", "add", "-b", "feature-stale-prune", wt_path)
+        shutil.rmtree(wt_path)
+
+        res = self.run_script("--prune")
+        self.assertEqual(res.returncode, 0)
+        porcelain = self.git("worktree", "list", "--porcelain")
+        self.assertNotIn(wt_path, porcelain)
+
     def test_remove_flag_execution(self):
         wt_path = os.path.join(self.tmpdir, "wt-remove")
         self.git("worktree", "add", "-b", "feature-remove", wt_path)

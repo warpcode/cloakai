@@ -191,8 +191,8 @@ Symptom: `HEAD detached at <oid>` — you're on a commit, not a branch.
 
 | Situation | Command |
 |-----------|---------|
-| Inspect without committing | `git checkout main` (or current branch) |
-| Discard changes made here | `git checkout main && git branch -D <tmp>` |
+| Inspect without committing | `git checkout <default-branch>` (or current branch) |
+| Discard changes made here | `git checkout <default-branch> && git branch -D <tmp>` |
 | Keep the work as a new branch | `git checkout -b <new-branch>` |
 
 ### Lost Commits (reflog recovery)
@@ -217,7 +217,7 @@ Detailed conflict resolution (markers, strategies, abort options) lives in the `
 |-----------|---------|
 | Abort the rebase entirely | `git rebase --abort` |
 | Continue after resolving a step | `git add <files> && GIT_EDITOR=true git rebase --continue` |
-| Recover after an accidental shared rebase | `git reset --hard origin/<branch>` |
+| Recover after an accidental shared rebase | `git reset --hard origin/<branch>` ⚠️ Destructive — confirm first |
 
 Never resolve a rebase conflict without explicit user confirmation of each step.
 
@@ -256,4 +256,4 @@ Never resolve a rebase conflict without explicit user confirmation of each step.
 
 - Update this skill when bundled script flags or defaults change, or when Git CLI behavior/error messages shift.
 - Keep the specialized Git skills (`git-branch-strategies`, `git-worktrees`, `git-merge-strategies`, `git-merge-conflicts`) routing aligned without duplicating full procedures.
-- Re-validate `evals/skills/git-cli/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-cli/evals.json` after editing the description or workflow steps.
+- Re-validate `evals/skills/git-cli/evals.json` with `python3 scripts/evals.py evals/skills/git-cli/evals.json --mode schema` after editing the description or workflow steps.

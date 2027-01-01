@@ -156,24 +156,24 @@ Run bundled helper scripts relative to this skill's directory (`<skill-dir>/scri
 | `@scripts/context.sh` | Collect commits, diffstat, and full diff for base/head branches into temp files | `bash <skill-dir>/scripts/context.sh <base_branch> <head_branch>` |
 | `@scripts/audit_repo_branches.py` | Classify every remote branch as `KEEP`/`DELETE_MERGED`/`DELETE_STALE`/`SUPERSEDED`/`REVIEW`/`REVIEW_STALE` against `--base <ref>`; detects sibling conflicts; emits ready-to-run delete commands for safe branches | `python3 <skill-dir>/scripts/audit_repo_branches.py --repo <owner/name> [--base <ref>] [--json] [--fetch]` |
 
-`branch_diff.sh --diff` delegates to `git-diff-triage.py` in the sibling `git-cli` skill (`<skill-dir>/../git-cli/scripts/git-diff-triage.py`). Set `GIT_CLI_SCRIPTS` if that helper lives elsewhere.
+`branch_diff.sh --diff` delegates to `git-diff-triage.py` in the sibling `git-cli` skill (`<skill-dir>/../git-cli/scripts/git-diff-triage.py`). Set `GIT_CLI_SCRIPTS` to a directory containing `git-diff-triage.py` if that helper lives elsewhere; an invalid override fails loudly.
 
 Scripts with optional mutation operations (`--prune`, `--delete-merged`) are report/dry-run by default — present the report and get user approval before running with a mutating flag. All bundled scripts support `--raw` (or `--raw-output`) where applicable.
 
 ### Common Operations
 
 ```bash
-# Update a feature branch
-git fetch origin && git rebase origin/main
+# Update a feature branch (resolve the default branch dynamically)
+git fetch origin && git rebase origin/<default-branch>
 
-# Interactive rebase (clean history)
+# Interactive rebase (clean history; requires a TTY/user interaction)
 git rebase -i HEAD~5   # edit last 5 commits
 
 # Squash all local commits
-git rebase -i $(git merge-base HEAD main)
+git rebase -i $(git merge-base HEAD <default-branch>)
 
 # Compare branch to base (PR preparation)
-bash <skill-dir>/scripts/branch_diff.sh [base_branch]
+bash <skill-dir>/scripts/branch_diff.sh [--base <ref>]
 
 # Branch overview & cleanup (mutating flags require confirmation)
 bash <skill-dir>/scripts/branches.sh
@@ -183,7 +183,7 @@ bash <skill-dir>/scripts/branches.sh --prune --delete-merged
 bash <skill-dir>/scripts/branch_base_check.sh --base <parent-ref> --head <branch>
 ```
 
-Interactive rebase commands: `pick` keep, `reword` edit message, `edit` amend, `squash` merge into previous, `fixup` merge discarding message, `drop` remove.
+`git rebase -i` requires a TTY/user interaction and hangs waiting on the editor in non-interactive agent environments; use `GIT_EDITOR=true` or `-c core.editor=true` only for non-interactive steps, and ask the user to drive interactive steps. Interactive rebase commands: `pick` keep, `reword` edit message, `edit` amend, `squash` merge into previous, `fixup` merge discarding message, `drop` remove.
 
 ### Classifying branches: use blob comparison, never `--is-ancestor` or `git cherry`
 
@@ -228,4 +228,4 @@ For push workflow automation, use `git-cli` (`scripts/push.sh`). For merging a b
 
 - Update this skill if branching conventions, parent-selection rules, or bundled script flags change.
 - Keep `git-merge-strategies`, `git-merge-conflicts`, and `github` routing aligned with this skill without duplicating full procedures.
-- Re-validate `evals/skills/git-branch-strategies/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-branch-strategies/evals.json` after editing the description or workflow steps.
+- Re-validate `evals/skills/git-branch-strategies/evals.json` with `python3 scripts/evals.py evals/skills/git-branch-strategies/evals.json --mode schema` after editing the description or workflow steps.

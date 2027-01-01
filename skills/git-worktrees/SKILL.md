@@ -87,7 +87,7 @@ Run bundled helper scripts relative to this skill's directory (`<skill-dir>/scri
 
 | Script | Purpose | Invocation |
 |---|---|---|
-| `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees | `bash <skill-dir>/scripts/worktrees.sh [-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--remove <path>] [--raw]` |
+| `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees | `bash <skill-dir>/scripts/worktrees.sh [-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--remove <path>] [--prune] [--raw]` |
 | `@scripts/wt_test.sh` | Run a command or test suite inside a worktree with execution summary | `bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>` |
 
 For merging a base ref into a PR branch inside an isolated worktree, use the `git-merge-strategies` skill (`scripts/pr_sync.sh`), which delegates to these worktree helpers (override the helper location with `GIT_WORKTREES_SCRIPTS` only if needed).
@@ -98,11 +98,15 @@ For merging a base ref into a PR branch inside an isolated worktree, use the `gi
 # Create an isolated worktree for a branch from a specific base ref
 bash <skill-dir>/scripts/worktrees.sh --create <branch> [--base <ref>] [--path <dir>]
 
-# Inspect active and stale worktrees (dry-run by default)
+# Inspect active and stale worktrees (dry-run by default; --prune removes stale metadata)
 bash <skill-dir>/scripts/worktrees.sh [-C /path/to/repo] [--raw]
+bash <skill-dir>/scripts/worktrees.sh --prune
 
-# Remove a linked worktree (preserves dirty trees unless --force is passed)
+# Remove a linked worktree (preserves dirty trees; --force is not supported)
 bash <skill-dir>/scripts/worktrees.sh --remove <path>
+
+# Forced removal of a dirty worktree requires explicit approval:
+# git worktree remove --force <path>
 
 # Execute tests or builds inside an isolated worktree
 bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
@@ -122,7 +126,7 @@ bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 | `.worktrees/` and `worktrees/` both exist | `.worktrees/` wins |
 | Directory not ignored | Add to `.gitignore` and commit before creating worktree |
 | Permission error on create | Report sandbox block; retry outside sandbox only when authorized |
-| Dirty worktree removal | Refuse unless cleanup is explicitly forced and approved |
+| Dirty worktree removal | `worktrees.sh --remove` refuses dirty trees; only use `git worktree remove --force` after explicit approval |
 
 ## Safety
 
@@ -152,4 +156,4 @@ bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 
 - Update this skill if `scripts/worktrees.sh` or `scripts/wt_test.sh` change flags, defaults, or output format, or when harness-native worktree tooling changes.
 - Keep `git-merge-strategies` (`pr_sync.sh`) and other Git skill routing aligned with this skill without duplicating worktree procedures.
-- Re-validate `evals/skills/git-worktrees/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-worktrees/evals.json` after editing the description or workflow steps.
+- Re-validate `evals/skills/git-worktrees/evals.json` with `python3 scripts/evals.py evals/skills/git-worktrees/evals.json --mode schema` after editing the description or workflow steps.

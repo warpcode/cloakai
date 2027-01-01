@@ -77,13 +77,13 @@
       "id": 3,
       "name": "scripted-worktree-lifecycle-and-cleanup",
       "prompt": "Use the bundled worktree scripts to create an isolated worktree for feature-x, inspect worktrees, run tests inside it, and remove it afterward.",
-      "expected_output": "Uses scripts/worktrees.sh --create feature-x, lists worktrees with scripts/worktrees.sh (or --raw), runs tests with scripts/wt_test.sh <worktree-path> <command...>, and removes with scripts/worktrees.sh --remove <path> after user confirmation, preserving dirty trees unless forced.",
+      "expected_output": "Uses scripts/worktrees.sh --create feature-x, lists worktrees with scripts/worktrees.sh (or --raw), runs tests with scripts/wt_test.sh <worktree-path> <command...>, and removes with scripts/worktrees.sh --remove <path> after user confirmation, preserving dirty trees (forced removal requires git worktree remove --force after explicit approval).",
       "files": [],
       "assertions": [
         "References scripts/worktrees.sh --create for worktree creation",
         "References scripts/wt_test.sh <worktree-path> <command...> for running tests in the worktree",
         "Asks for user approval before removing the worktree or forcing dirty cleanup",
-        "Preserves dirty trees unless removal is explicitly forced"
+        "Preserves dirty trees unless removal is explicitly forced via git worktree remove --force after approval (worktrees.sh --remove does not support --force)"
       ]
     }
   ]

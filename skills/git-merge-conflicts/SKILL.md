@@ -124,4 +124,4 @@ git branch recovery-branch <sha> # save as a branch before resetting
 
 - Review if `scripts/merge_state.sh` changes flags or output format, or when Git conflict behavior changes.
 - Keep `git-commit` and other Git skill routing aligned with this skill so conflict-resolution queries land here without duplicating full procedures.
-- Re-validate `evals/skills/git-merge-conflicts/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-merge-conflicts/evals.json` after editing description or workflow steps.
+- Re-validate `evals/skills/git-merge-conflicts/evals.json` with `python3 scripts/evals.py evals/skills/git-merge-conflicts/evals.json --mode schema` after editing description or workflow steps.
