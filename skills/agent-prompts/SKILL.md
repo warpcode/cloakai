@@ -139,7 +139,7 @@ Start with the smallest rule set that fully defines expected outcomes. Add const
 
 ## Quick Audit Checklist
 
-- [ ] Stored-prompt envelope: `# <Name / Topic>` + purpose line, `## When to Use` (where applicable), `## Prerequisites` (where applicable), `## Maintenance Guide`, and `## References` (where external sources apply)
+- [ ] Stored-prompt envelope: `# <Name / Topic>` + purpose line, `## When to Use` (where applicable), `## Prerequisites` (where applicable), `## Maintenance Guide` (recommended), and `## References` (where external sources apply)
 - [ ] Right altitude: heuristics + concrete examples, zero hypothetical-rule bloat
 - [ ] Zero textbook fluff, TOC bloat, or `"think step by step"` scaffolding
 - [ ] Atomic imperative bullets, purpose-built tables, and paired Good/Bad examples where applicable
