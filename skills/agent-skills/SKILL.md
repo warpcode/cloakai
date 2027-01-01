@@ -49,6 +49,31 @@ Standard agentskills.io keys shared across platforms: `name`, `description`, `li
   - Target **<= 120 chars**; **<= 200 chars** recommended budget; **1024 chars** platform cap.
   - Avoid platform lists or eval-query keyword stuffing; trim until removing another token drops trigger evals below `recall >= 0.9` or raises `fpr > 0.1`.
 
+## Invocation Control
+
+Authoritative mapping of invocation behavior to per-harness frontmatter/config keys. Other skills link here rather than repeating exact key names.
+
+### Invocation Modes
+
+| Mode | Visible in `/` menu? | Auto-invoked by model? | Typical Use |
+|---|---|---|---|
+| **Default (Both)** | Yes | Yes | General reusable skills |
+| **Manual / Slash-only** | Yes | No | Migrated legacy commands, side-effecting actions |
+| **Model-only / Background** | No | Yes | Reference/context skills triggered implicitly |
+| **Disabled** | No | No | Archived or inactive skills |
+
+### Per-Harness Invocation Keys
+
+| Harness | Manual / Slash-only | Model-only / Hide from `/` | Notes |
+|---|---|---|---|
+| **Google Antigravity** | `disable-model-invocation: true` | `disable-slash-command: true` | `disable-slash-command` defaults to `false` |
+| **Claude Code** | `disable-model-invocation: true` | `user-invocable: false` | Directory name maps to `/<name>` |
+| **GitHub Copilot / VS Code** | `disable-model-invocation: true` | `user-invocable: false` | `user-invocable` defaults to `true` |
+| **Cursor** | `disable-model-invocation: true` | `user-invocable: false` | — |
+| **OpenCode** | `disable-model-invocation: true` or `metadata.opencode/autoinvoke: false` | `user-invocable: false` | Native metadata key mirrors Claude Code flag |
+| **OpenAI Codex / ChatGPT** | `agents/openai.yaml` (`policy: { allow_implicit_invocation: false }`) | — | Default `true`; explicit `$skill-name` / `/skills` only |
+| **Nous Hermes Agent** | `disable-model-invocation: true` | `user-invocable: false` | Every `SKILL.md` registers as `/<skill-name>` (use `/skill <name>` on built-in collision) |
+
 ## Platform Extensions
 
 Only platform-specific extensions, substitutions, and quirks are listed below.
@@ -57,7 +82,7 @@ Only platform-specific extensions, substitutions, and quirks are listed below.
 
 - **Extra discovery paths**: legacy `.agent/skills/`, `_agents/skills/`, `_agent/skills/`; plugins `plugins/<plugin>/skills/<name>/`; declarative `skills.json` and `plugins.json` (workspace or `~/.gemini/config/`).
 - **Precedence**: workspace hierarchical walk (CWD -> root) > workspace `skills.json`/`plugins.json` > global `~/.gemini/config/skills/` & `~/.agents/skills/` > built-ins > global `skills.json`.
-- **Frontmatter**: standard keys only; unknown keys are ignored.
+- **Frontmatter**: standard keys plus `disable-model-invocation` and `disable-slash-command` (see `#invocation-control`); unknown keys are ignored.
 - **Agent scoping & dedupe**: subagents restrict skills via `skills: ["name"]` (or `[]` to disable all); deduplicated by canonical resolved path; metadata-only until activated.
 
 ### Claude Code
@@ -72,6 +97,7 @@ Only platform-specific extensions, substitutions, and quirks are listed below.
 
 - **Paths**: `.codex/skills/<name>/`, `.agents/skills/<name>/`, `~/.codex/skills/<name>/`, `~/.agents/skills/<name>/`.
 - **Frontmatter**: strict agentskills.io standard only (`license`, `compatibility`, `allowed-tools`, `metadata`). Unknown keys are ignored.
+- **Invocation policy**: optional `agents/openai.yaml` with `policy.allow_implicit_invocation: false` restricts a skill to explicit `$skill-name` / `/skills` invocation (see `#invocation-control`).
 
 ### GitHub Copilot / VS Code
 
@@ -89,12 +115,13 @@ Only platform-specific extensions, substitutions, and quirks are listed below.
 
 - **Top-level keys**: `version`, `author`, `platforms` (`[macos, linux, windows]`), `required_environment_variables` (`{name, prompt, help, required_for}`), `required_credential_files` (`{path, description}`), legacy alias `prerequisites.env_vars`.
 - **`metadata.hermes.*`**: `tags`, `related_skills`, `requires_toolsets`, `requires_tools`, `fallback_for_toolsets`, `fallback_for_tools`, `config` (`{key, description, default, prompt}` via `hermes config migrate`), and `blueprint` (`{schedule, deliver, prompt, no_agent}`).
+- **Invocation**: every `SKILL.md` registers as `/<skill-name>` (use `/skill <name>` on built-in command collision); supports `disable-model-invocation` and `user-invocable` (see `#invocation-control`).
 - **Body directives**: `${HERMES_SKILL_DIR}`, `${HERMES_SESSION_ID}`, opt-in `` !`command` ``, `[[as_document]]` (send generated file as attachment).
 
 ### OpenCode
 
 - **Discovery**: also loads `.claude/skills/` and `.agents/skills/` (project & global).
-- **Frontmatter extensions**: `user-invocable`, `disable-model-invocation` (unknown keys ignored).
+- **Frontmatter extensions**: `user-invocable`, `disable-model-invocation`, `metadata.opencode/autoinvoke` (see `#invocation-control`; unknown keys ignored).
 - **Access control (`opencode.json`)**: `permission.skill` supports `"allow"`, `"deny"`, and `"ask"` with wildcard patterns (e.g. `"git-*"`). Individual agents can override or set `"tools": { "skill": false }`.
 
 ## Bundled Scripts
