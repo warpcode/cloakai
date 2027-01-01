@@ -17,24 +17,24 @@
       "id": 1,
       "name": "audit-skill-package-and-evals",
       "prompt": "Audit the agent-skills skill package structure and verify its eval schema and trigger coverage.",
-      "expected_output": "Checks SKILL.md frontmatter (name matches folder, minimal description), <500-line body, valid resource links, and evals/evals.json (>=5 positive/negative triggers and >=3 task evals with assertions).",
+      "expected_output": "Checks SKILL.md frontmatter (name matches folder, minimal description), <500-line body, valid resource links, and evals/skills/<folder>/evals.json (>=5 positive/negative triggers and >=3 task evals with assertions).",
       "files": [],
       "assertions": [
         "Checks frontmatter name matches folder and description is minimal single-clause phrasing",
         "Checks SKILL.md line budget (<500 lines) and that linked resources exist",
-        "Checks evals/evals.json has >=5 positive/negative triggers and >=3 task evals with assertions"
+        "Checks evals/skills/<folder>/evals.json has >=5 positive/negative triggers and >=3 task evals with assertions"
       ]
     },
     {
       "id": 2,
       "name": "design-cross-platform-skill-package",
       "prompt": "Design a new cross-tool skill package layout for database migration checks with minimal frontmatter, progressive disclosure, and eval coverage.",
-      "expected_output": "Proposes a valid agentskills.io folder layout (SKILL.md <500 lines with 1-hop links, optional references/, workflows/, scripts/, and evals/evals.json), lowercase hyphenated name matching the folder, minimal single-clause Use when description verified by trigger evals, and portable discovery paths.",
+      "expected_output": "Proposes a valid agentskills.io folder layout (SKILL.md <500 lines with 1-hop links, optional references/, workflows/, scripts/, and evals/skills/<folder>/evals.json), lowercase hyphenated name matching the folder, minimal single-clause Use when description verified by trigger evals, and portable discovery paths.",
       "files": [],
       "assertions": [
         "Matches lowercase hyphenated name to folder and uses a minimal single-clause 'Use when ...' description",
         "Uses 1-hop links from SKILL.md and keeps bulky docs/logic in references/, workflows/, or scripts/",
-        "Includes evals/evals.json with >=5 positive/negative triggers, >=3 task evals, and 100% workflow coverage"
+        "Includes evals/skills/<folder>/evals.json with >=5 positive/negative triggers, >=3 task evals, and 100% workflow coverage"
       ]
     },
     {

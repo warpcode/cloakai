@@ -53,7 +53,6 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Jira REST API v3 read-only CLI wrapper.")
     parser.add_argument("--url", help="Jira workspace URL")
     parser.add_argument("--user", help="Jira user email")
-    parser.add_argument("--token", help="Jira API token")
     parser.add_argument("--project", help="Jira project key")
     parser.add_argument("--raw", action="store_true", help="Output raw response from API")
     parser.add_argument("--out", help="Write JSON output to file instead of stdout")
@@ -63,7 +62,6 @@ def main(argv=None):
     sub_common = argparse.ArgumentParser(add_help=False)
     sub_common.add_argument("--url", default=argparse.SUPPRESS, help="Jira workspace URL")
     sub_common.add_argument("--user", default=argparse.SUPPRESS, help="Jira user email")
-    sub_common.add_argument("--token", default=argparse.SUPPRESS, help="Jira API token")
     sub_common.add_argument("--project", default=argparse.SUPPRESS, help="Jira project key")
     sub_common.add_argument("--raw", action="store_true", default=argparse.SUPPRESS, help="Output raw response from API")
     sub_common.add_argument("--out", default=argparse.SUPPRESS, help="Write JSON output to file instead of stdout")
@@ -125,7 +123,7 @@ def main(argv=None):
     # Resolve credentials
     url = args.url or resolve_config("JIRA_URL")
     user = args.user or resolve_config("JIRA_USER")
-    token = args.token or resolve_secret("JIRA_API_TOKEN")
+    token = resolve_secret("JIRA_API_TOKEN")
     project = args.project or resolve_config("JIRA_PROJECT")
 
     if not url: die("Error: Jira URL is required.")

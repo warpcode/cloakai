@@ -55,7 +55,7 @@ path="$LOCATION/$BRANCH_NAME"
 git worktree add "$path" -b "$BRANCH_NAME" <base-ref>
 ```
 
-If `git worktree add` fails with a sandbox permission error, report the block or use `BypassSandbox: true` when authorized.
+If `git worktree add` fails with a sandbox permission error, report the block and only retry outside the sandbox when authorized by the user.
 
 ## Bundled Scripts
 
@@ -83,8 +83,8 @@ bash <skill-dir>/scripts/worktrees.sh --remove <path>
 bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 ```
 
-> [!TIP]
-> **Sandbox Bypass**: In sandboxed agent environments that restrict `/tmp` or path globs, run worktree creation and skill script commands with `BypassSandbox: true` to avoid execution aborts.
+> [!NOTE]
+> **Sandbox Permissions**: If a sandboxed environment restricts `/tmp` or path globs during worktree creation or script execution, report the sandbox error to the user and only request elevated access when authorized.
 
 ## Quick Reference
 
@@ -96,7 +96,7 @@ bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 | No native tool available | Follow manual directory priority + `.gitignore` gate |
 | `.worktrees/` and `worktrees/` both exist | `.worktrees/` wins |
 | Directory not ignored | Add to `.gitignore` and commit before creating worktree |
-| Permission error on create | Report sandbox block or run with `BypassSandbox: true` |
+| Permission error on create | Report sandbox block; retry outside sandbox only when authorized |
 
 ## Common Rationalizations
 

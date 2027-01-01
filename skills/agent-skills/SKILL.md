@@ -20,7 +20,7 @@ Author one skill package against the open standard and mirror it into platform d
 ├── workflows/          # Optional: step-by-step markdown files (tracked by evals coverage)
 ├── templates/          # Optional: output/config templates or static boilerplate
 ├── scripts/            # Optional: helper scripts + scripts/tests/test_*.py
-└── evals/evals.json    # Required: >=5+ / >=5- triggers, >=3 task evals, 100% workflow coverage
+└── scripts/             # Optional: helper scripts + tests
 ```
 
 - **Progressive disclosure**: Keep `SKILL.md` under **500 lines** (target **< 120** when acting as a routing hub). Offload bulky documentation to `references/`, discrete procedures to `workflows/`, and repeatable mechanical logic (shell loops, pipe chains, inline `python3 -c`) to `scripts/`.
@@ -138,7 +138,7 @@ Keep helper scripts under `scripts/` self-contained and easy to invoke from any 
 Every created or edited skill package must satisfy:
 1. Valid YAML frontmatter, lowercase hyphenated `name` matching the folder name, `< 500` line `SKILL.md`, and all linked resources exist.
 2. Minimal `description` verified against trigger queries (target `recall >= 0.9`, `fpr <= 0.1` via an external eval harness or manual review — no runner script is bundled here).
-3. `evals/evals.json` contains `>= 3` task evals with concrete `assertions`, `>= 5` positive and `>= 5` negative `triggers`, and 100% coverage of every `workflows/*.md` file.
+3. Root eval data in `evals/skills/<folder>/evals.json` contains `>= 3` task evals with concrete `assertions`, `>= 5` positive and `>= 5` negative `triggers`, and 100% coverage of every `workflows/*.md` file.
 4. Before creating a new skill, check the repo and `~/.agents/skills/` for existing duplicates or overlapping names.
 
 ## Artifact Decision Matrix
@@ -152,7 +152,7 @@ Rules, Skills, Commands, and Subagents are all prompt containers — the main di
 | Mechanism & Lifecycle | Artifact | Typical Paths / Format | Companion Skill |
 |---|---|---|---|
 | Always-on, path-scoped (`applyTo`/`globs`/`paths`), or model-decision prompt context loaded into the active session | **Rule** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/instructions/*.instructions.md`, `.cursor/rules/*.mdc`, `.agents/rules/*.md`, `.claude/rules/*.md` | `agent-rules` |
-| On-demand multi-file package (metadata-only until triggered) bundling markdown, optional `references/`/`workflows/`/`templates/`/`scripts/`, and `evals/evals.json` | **Skill** | `.agents/skills/<name>/SKILL.md` (and platform mirrors) | `agent-skills` |
+| On-demand multi-file package (metadata-only until triggered) bundling markdown, optional `references/`/`workflows/`/`templates/`/`scripts/`, and root eval data | **Skill** | `.agents/skills/<name>/SKILL.md` (and platform mirrors) | `agent-skills` |
 | Isolated execution context with dedicated `model`, tool allow/deny or `permission` policy, workspace mode, and turn caps | **Subagent / Agent** | `.agents/agents/<name>.md`, `.claude/agents/<name>.md`, `.github/agents/<name>.agent.md`, `.opencode/agents/<name>.md`, `.hermes/agents/<name>.yaml` | `agent-subagents` |
 | Explicit user-invoked `/name` entrypoint binding arguments, file/selection context, or scripted JS flows (active standalone formats; legacy command formats on most harnesses are deprecated in favor of manual-only Skills — see `#invocation-control`) | **Command** | Active: `.opencode/commands/*.md`, `.claude/workflows/*.js`; legacy/deprecated: `.github/prompts/*.prompt.md`, `.claude/commands/*.md`, `.agents/workflows/*.md`, `.gemini/commands/*.toml` | `agent-commands` |
 | Deterministic code executed automatically on lifecycle events (`PreToolUse`, `PostToolUse`, `Stop`, etc.) | **Hook** | `hooks.json`, `.claude/settings.json`, `.github/hooks/*.json`, `.opencode/plugins/*.ts` | `agent-hooks` |

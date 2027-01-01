@@ -13,8 +13,8 @@ Reference guidelines for reviewing and auditing operational security configurati
 
 ### Grep Search Patterns
 ```bash
-# Grep for potential secret assignments
-grep -riE "(api[_-]?key|secret[_-]?key|auth[_-]?token|db[_-]?pass|password)\s*[:=]\s*['\"][^'\"]{8,}['\"]" .
+# List filenames with potential secret assignments (use -l so values are never printed into context)
+grep -rliE "(api[_-]?key|secret[_-]?key|auth[_-]?token|db[_-]?pass|password)\s*[:=]\s*['\"][^'\"]{8,}['\"]" .
 ```
 
 ---

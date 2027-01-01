@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# pr_batch_merge.sh - Batch silent-approve and squash-merge green PRs
+# pr_batch_merge.sh - Batch squash-merge verified green PRs (opt-in approval)
 set -euo pipefail
 export GH_PAGER=""
 export PAGER=cat
 
 usage() {
   cat <<'EOF'
-Usage: pr_batch_merge.sh [--repo <owner/repo>] [--admin] [--delete-branch] <pr_number> [pr_number...]
+Usage: pr_batch_merge.sh [--repo <owner/repo>] [--approve] [--admin] [--delete-branch] <pr_number> [pr_number...]
 
-Silently approve and squash-merge verified green PRs.
+Squash-merge verified green PRs. PRs requiring review or with changes requested
+are skipped unless --approve is explicitly passed.
 
 Options:
   -R, --repo <owner/repo>   Target repository (e.g. warpcode/dotfiles)
+  --approve                 Explicitly submit silent approval for REVIEW_REQUIRED/CHANGES_REQUESTED PRs (default: disabled)
+  --no-approve              Explicitly disable auto-approval (default)
   --admin                   Use administrator privileges to bypass rulesets (default: disabled)
   --no-admin                Explicitly disable administrator bypass (default)
   --delete-branch           Delete remote branch after merge (default: disabled)
@@ -23,6 +26,7 @@ EOF
 
 REPO=""
 DRY_RUN=0
+APPROVE=0
 ADMIN=""
 DELETE_BRANCH=""
 PRS=()
@@ -32,6 +36,14 @@ while [[ $# -gt 0 ]]; do
     -R|--repo)
       REPO="$2"
       shift 2
+      ;;
+    --no-approve)
+      APPROVE=0
+      shift
+      ;;
+    --approve)
+      APPROVE=1
+      shift
       ;;
     --no-admin)
       ADMIN=""
@@ -109,9 +121,13 @@ for pr in "${PRS[@]}"; do
     continue
   fi
 
-  # Invariant: Silent approval without body comments when review is required or changes requested
+  # Require explicit --approve before submitting approval when review is required or changes requested
   if [[ "$review" == "REVIEW_REQUIRED" || "$review" == "CHANGES_REQUESTED" ]]; then
-    echo "Submitting silent approval for PR #${pr}..."
+    if [[ $APPROVE -ne 1 ]]; then
+      echo "PR #${pr} has reviewDecision=$review; skipping (pass --approve only with explicit user authorization)."
+      continue
+    fi
+    echo "Submitting approval for PR #${pr}..."
     gh pr review "$pr" "${REPO_ARGS[@]}" --approve --body ""
   fi
 

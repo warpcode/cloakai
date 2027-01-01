@@ -49,11 +49,21 @@ exit 0
                 return f.read().splitlines()
         return []
 
-    def test_defaults_are_safe_no_admin_no_delete_branch(self):
+    def test_defaults_skip_review_required_without_approve(self):
         res = self._run(["--repo", "octocat/hello", "42"])
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("reviewDecision=REVIEW_REQUIRED; skipping", res.stdout)
         logs = self._read_log()
+        self.assertFalse(any("pr review" in line for line in logs))
+        self.assertFalse(any("pr merge" in line for line in logs))
+
+    def test_explicit_approve_defaults_no_admin_no_delete_branch(self):
+        res = self._run(["--repo", "octocat/hello", "--approve", "42"])
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        logs = self._read_log()
+        review_calls = [line for line in logs if line.startswith("pr review 42 ")]
         merge_calls = [line for line in logs if line.startswith("pr merge 42 ")]
+        self.assertEqual(len(review_calls), 1)
         self.assertEqual(len(merge_calls), 1)
         self.assertIn("--squash", merge_calls[0])
         self.assertNotIn("--admin", merge_calls[0])
@@ -61,7 +71,7 @@ exit 0
 
     def test_explicit_admin_and_delete_branch_flags(self):
         res = self._run(
-            ["--repo", "octocat/hello", "--admin", "--delete-branch", "42"]
+            ["--repo", "octocat/hello", "--approve", "--admin", "--delete-branch", "42"]
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         logs = self._read_log()
@@ -72,7 +82,7 @@ exit 0
 
     def test_explicit_no_admin_and_no_delete_branch_flags(self):
         res = self._run(
-            ["--repo", "octocat/hello", "--no-admin", "--no-delete-branch", "42"]
+            ["--repo", "octocat/hello", "--approve", "--no-admin", "--no-delete-branch", "42"]
         )
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         logs = self._read_log()

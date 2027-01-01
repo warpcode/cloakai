@@ -260,7 +260,6 @@ def main(argv=None) -> int:
     ap.add_argument("key", nargs="?", help="Jira issue or epic key (e.g., PROJ-123)")
     ap.add_argument("--url", help="Jira workspace URL")
     ap.add_argument("--user", help="Jira user email")
-    ap.add_argument("--token", help="Jira API token")
     ap.add_argument("--project", help="Jira project key")
     ap.add_argument("--out", help="Write JSON bundle to file instead of stdout")
     ap.add_argument("--json", action="store_true", help="Emit JSON output (default)")
@@ -274,7 +273,7 @@ def main(argv=None) -> int:
 
     url = args.url or resolve_config("JIRA_URL")
     user = args.user or resolve_config("JIRA_USER")
-    token = args.token or resolve_secret("JIRA_API_TOKEN")
+    token = resolve_secret("JIRA_API_TOKEN")
     project = args.project or resolve_config("JIRA_PROJECT")
     if not url:
         die("Error: Jira URL is required.")

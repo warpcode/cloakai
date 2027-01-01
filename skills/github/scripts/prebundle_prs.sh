@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Pre-generate PR audit bundles for many PRs in one call, from the PARENT session.
 #
-# Subagents cannot obtain an interactive `BypassSandbox` approval, so any reviewer
-# that has to run `pr_audit_bundle.sh` itself blocks on a permission prompt (10 of
-# 29 reviewers did on 2026-10-18). Run this once BEFORE `invoke_subagent` and tell
-# each reviewer: "bundle is in <out-root>/pr<N>; read it with view_file; run no gh
-# or network commands".
+# Run this once in the parent session BEFORE `invoke_subagent` so read-only
+# reviewers do not need network access or repeated `gh` calls (10 of 29 reviewers
+# stalled waiting on network permissions on 2026-10-18). Tell each reviewer:
+# "bundle is in <out-root>/pr<N>; read it with view_file; run no gh or network
+# commands".
 #
 # One `gh pr list` call supplies every open PR's head SHA, so bundles whose head
 # has not moved since the last run are skipped (no per-PR metadata round-trip).

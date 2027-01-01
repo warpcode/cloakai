@@ -12,7 +12,7 @@ Reference guide for `@scripts/main.py` subcommands, JQL patterns, pagination, an
 - `JIRA_API_TOKEN` (or `JIRA_API_KEY`)
 - `JIRA_PROJECT` (default project key)
 
-Values come from environment variables, CLI flags (`--url`, `--user`, `--token`, `--project`), or an optional `DF_SECRET_GET_CMD` resolver hook. Never echo or print credentials.
+Non-secret values come from environment variables or CLI flags (`--url`, `--user`, `--project`). API tokens must come from `JIRA_API_TOKEN` / `JIRA_API_KEY` environment variables or an optional `DF_SECRET_GET_CMD` resolver hook (never pass tokens as CLI flags or echo/print credentials).
 
 ---
 

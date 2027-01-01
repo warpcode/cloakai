@@ -58,8 +58,9 @@ Consult `@references/safety-and-granularity.md` for splitting heuristics, stagin
 **Why**: Blindly staging everything sweeps unrelated work, experiments, or scratch files into the commit.
 
 1. Inspect `files.staged`, `files.unstaged`, `files.untracked`, and `partially_staged_paths`. If all file lists are empty, report a clean working tree and stop.
-2. Read the actual changes for candidate files before deciding inclusion:
-   - Use targeted `git diff --cached -- <path>` and `git diff -- <path>` for small text changes.
+2. Inspect changed paths and scope before deciding inclusion:
+   - Check `--stat` / `--name-only` first and **skip** reading or running `git diff` on any file listed in `sensitive_files` or suspected to hold credentials.
+   - Use targeted `git diff --cached -- <path>` and `git diff -- <path>` for small non-sensitive text changes.
    - For large diffs, use `git-expert` `git-diff-triage.py` or `--stat` before reading hunks.
    - For untracked text files, inspect selectively (never dump large binaries or suspected secrets).
 3. Classify every changed or untracked path as:
@@ -77,7 +78,7 @@ Consult `@references/safety-and-granularity.md` for splitting heuristics, stagin
 
 **Why**: Catching secrets, conflict leftovers, broken artifacts, or unwanted deletions before staging prevents irreversible history leaks.
 
-1. **Secrets & sensitive files** (`sensitive_files`, `artifact_hits` with `secret`, `private_key`, `env_assignment`): snapshot redacts values; inspect without pasting secret values into chat, exclude real credentials, and recommend rotation if exposed.
+1. **Secrets & sensitive files** (`sensitive_files`, `artifact_hits` with `secret`, `private_key`, `env_assignment`): rely on the redacted snapshot only; do **not** read raw sensitive files or unredacted diffs into context, exclude real credentials, and recommend rotation if exposed.
 2. **Conflict markers** (`conflict_marker`): block staging until resolved and verified.
 3. **Debug leftovers** (`debug_statement`): confirm intentional logging/test code vs leftover debugging instrumentation.
 4. **Large, binary, or generated files** (`large: true`, `binary: true`): confirm intentional tracked assets vs build outputs, caches, or dumps.

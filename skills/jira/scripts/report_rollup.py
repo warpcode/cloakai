@@ -285,7 +285,6 @@ def main(argv=None) -> int:
     ap.add_argument("--estimate-field", help="Optional custom field ID for story-point/estimate totals")
     ap.add_argument("--url", help="Jira workspace URL (live mode)")
     ap.add_argument("--user", help="Jira user email (live mode)")
-    ap.add_argument("--token", help="Jira API token (live mode)")
     ap.add_argument("--project", help="Jira project key")
     ap.add_argument("--out", type=Path, help="Write processed issues, status_map, and gaps JSON to this path (live mode)")
     ap.add_argument("--json", action="store_true", help="Emit JSON summary (default)")
@@ -318,7 +317,7 @@ def main(argv=None) -> int:
     else:
         url = args.url or resolve_config("JIRA_URL")
         user = args.user or resolve_config("JIRA_USER")
-        token = args.token or resolve_secret("JIRA_API_TOKEN")
+        token = resolve_secret("JIRA_API_TOKEN")
         project = args.project or resolve_config("JIRA_PROJECT")
         if not url:
             die("Error: Jira URL is required.")

@@ -167,9 +167,9 @@ interface DefuddleResult {
 # Direct URL (defuddle fetches internally)
 npx defuddle parse https://example.com/article --markdown
 
-# Fetch separately (useful for auth, custom headers, cookies)
+# Fetch separately using a local cookie jar file (avoids inline credentials in CLI args)
 curl -s -A "Mozilla/5.0" \
-     -H "Cookie: session=abc" \
+     -b cookies.txt \
      https://example.com/article \
   | npx defuddle parse - --markdown --url https://example.com/article
 ```

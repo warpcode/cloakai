@@ -57,6 +57,16 @@ Goal: text that says something specific, plainly, in the register the reader exp
 - Do not "launder" text: removing tells from unsourced or invented claims makes them harder to spot, not true. Flag unverified facts instead.
 - Match the requested locale spelling (e.g. British English) and the house style if one is given; house style overrides this skill.
 
+## Eval reporting
+
+When running or reporting an eval:
+
+1. Report pass/fail for the eval package separately from findings in any fixture text.
+2. Label scanner output or rewrite examples from synthetic fixtures as **test fixture results**, not as repository findings.
+3. Do not imply that a fixture problem requires a workspace change.
+4. List a repository finding only when the cited text exists in a repository file or the user supplied that text for review.
+5. State explicitly whether any repository change is required. If the eval itself is all that was run, say: "No repository changes are required."
+
 ## Further reading
 
 - [Wikipedia: Signs of AI writing](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing)
