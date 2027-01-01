@@ -24,13 +24,13 @@ involves choosing or executing how changes land in a branch.
 - Use when syncing a branch with its remote or a PR branch with its base ref.
 - Do NOT use for merge-conflict detection or resolution — route to
   `git-merge-conflicts`.
-- Do NOT use for branch topology, parent selection, or naming — route to `git-expert`.
+- Do NOT use for branch topology, parent selection, or naming — route to `git-branch-strategies`.
 - Do NOT use for Conventional Commit message formatting — route to `git-commit-message`.
 
 ## Prerequisites
 
 - `git` CLI available in the active working tree.
-- `gh` CLI and the sibling `git-expert` skill scripts are required for `pr_sync.sh`.
+- `gh` CLI and the sibling `git-worktrees` skill scripts are required for `pr_sync.sh`.
 
 ## Merge Types
 
@@ -123,8 +123,8 @@ Run scripts relative to this skill's directory (`<skill-dir>/scripts/...`):
 | `@scripts/pr_sync.sh` | Merge a base ref into a PR branch in an isolated worktree, then validate and push | `bash <skill-dir>/scripts/pr_sync.sh <pr-or-branch> [--base <ref>] [--continue \| --abort]` |
 
 `pr_sync.sh` delegates worktree creation/cleanup and optional validation to the
-sibling `git-expert` skill (`<skill-dir>/../git-expert/scripts/worktrees.sh`
-and `wt_test.sh`). Set `GIT_EXPERT_SCRIPTS` if those helpers live elsewhere.
+sibling `git-worktrees` skill (`<skill-dir>/../git-worktrees/scripts/worktrees.sh`
+and `wt_test.sh`). Set `GIT_WORKTREES_SCRIPTS` if those helpers live elsewhere.
 
 ```bash
 # Report divergence without mutating state
@@ -177,8 +177,10 @@ user approval, and use `--run-validate` only for trusted branches.
 
 - Update this skill if `scripts/sync.sh` or `scripts/pr_sync.sh` change their
   flags, defaults, or push behavior.
-- Keep routing in `git-expert` pointing here for merge-type questions without
-  duplicating the full decision matrix there.
+- Keep routing in `git-branch-strategies` and other Git skills pointing here for
+  merge-type questions without duplicating the full decision matrix there.
+- Keep `scripts/pr_sync.sh` aligned with the sibling `git-worktrees` scripts if
+  their flags or locations change.
 - Re-validate `evals/skills/git-merge-strategies/evals.json` with
   `python3 scripts/evals.py evals/skills/git-merge-strategies/evals.json --mode schema`
   after editing the description or workflow steps.

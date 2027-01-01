@@ -39,7 +39,7 @@
     {
       "query": "Push my feature branch to origin",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-cli"
     },
     {
       "query": "Do a full code review of PR #128",

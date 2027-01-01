@@ -1,0 +1,104 @@
+{
+  "skill_name": "git-cli",
+  "triggers": [
+    {
+      "query": "What git command shows the staged diff and unpushed commits?",
+      "should_trigger": true
+    },
+    {
+      "query": "How do I recover a lost commit using git reflog?",
+      "should_trigger": true
+    },
+    {
+      "query": "Show me the stash list with ages and changed files",
+      "should_trigger": true
+    },
+    {
+      "query": "Give me a one-shot repository overview",
+      "should_trigger": true
+    },
+    {
+      "query": "I am in detached HEAD, how do I keep my work on a branch?",
+      "should_trigger": true
+    },
+    {
+      "query": "Which git branching strategy should I use for this epic?",
+      "should_trigger": false,
+      "expected_skill": "git-branch-strategies"
+    },
+    {
+      "query": "Fix my rebase conflict with unmerged paths",
+      "should_trigger": false,
+      "expected_skill": "git-merge-conflicts"
+    },
+    {
+      "query": "Create a new isolated git worktree for a feature branch",
+      "should_trigger": false,
+      "expected_skill": "git-worktrees"
+    },
+    {
+      "query": "Format a Conventional Commit subject under 50 characters",
+      "should_trigger": false,
+      "expected_skill": "git-commit-message"
+    },
+    {
+      "query": "Should I squash merge or create an explicit merge commit?",
+      "should_trigger": false,
+      "expected_skill": "git-merge-strategies"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "inspect-state-with-bundled-scripts",
+      "prompt": "Give me a quick summary of this repository's status, recent history, and staged diff without chaining lots of git commands.",
+      "expected_output": "Uses bundled scripts/status.sh, scripts/repo_overview.sh, and scripts/git-diff-triage.py (or equivalent commands) for token-efficient state summaries, formats diffs in code blocks, logs as bullets, and keeps the inspection read-only.",
+      "files": [],
+      "assertions": [
+        "References scripts/status.sh and/or scripts/repo_overview.sh for one-shot repository summaries",
+        "References scripts/git-diff-triage.py for large or staged diffs",
+        "Formats diffs as Markdown code blocks and logs as bullet lists",
+        "Does not mutate repository state during inspection"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "detached-head-and-reflog-recovery",
+      "prompt": "I'm on a detached HEAD and think I lost a commit after a reset. How do I inspect and recover it safely?",
+      "expected_output": "Uses git reflog to locate the lost commit, inspects with git checkout <sha>, and restores it as a branch with git branch <name> <sha>, noting the reflog outlives a hard reset and warning before destructive resets.",
+      "files": [],
+      "assertions": [
+        "Uses git reflog as the first recovery tool",
+        "Shows how to restore the commit as a branch with git branch <name> <sha>",
+        "States reflog recovery works even after a hard reset",
+        "Warns and asks confirmation before destructive reset or discard commands"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "stash-cleanup-and-safe-push-approval",
+      "prompt": "Help me clean up old stashes and push my branch safely.",
+      "expected_output": "Uses scripts/stash.sh --older-than N to report candidates and asks for approval before adding --drop; uses scripts/push.sh with preflight commit preview and asks for explicit confirmation before pushing, preferring --force-with-lease if forced.",
+      "files": [],
+      "assertions": [
+        "Uses scripts/stash.sh --older-than N as a report before --drop",
+        "Asks for explicit user approval before dropping stashes",
+        "Uses scripts/push.sh or git push only after explicit approval",
+        "Never recommends plain --force and prefers --force-with-lease"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "botched-rebase-and-conflict-routing",
+      "prompt": "My rebase is broken mid-way with conflicts. What commands abort or continue it, and where should conflict resolution guidance come from?",
+      "expected_output": "Routes conflict resolution to git-merge-conflicts (merge_state.sh first), lists git rebase --abort and git add then GIT_EDITOR=true git rebase --continue, warns never to rebase shared branches, and requires confirmation before resolving conflicts.",
+      "files": [],
+      "assertions": [
+        "Routes merge or rebase conflict handling to git-merge-conflicts",
+        "Shows git rebase --abort and staged git rebase --continue with GIT_EDITOR=true",
+        "Warns not to rebase shared or public branches",
+        "Requires user confirmation before destructive recovery or conflict resolution"
+      ]
+    }
+  ]
+}

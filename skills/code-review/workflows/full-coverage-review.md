@@ -47,7 +47,7 @@ No judgment or finding may be written before Phase 1 produces an immutable snaps
    - Escalate to `full` immediately if `mode_recommendation` is `full`.
 3. For GitHub PRs or remote branches, also run the composed Knowledge Centre gatherers:
    - `github`: `pr_audit_bundle.sh --repo <owner/repo> --pr <n>` (and `list_pull_request_review_threads.sh` for Phase 5).
-   - `git-expert`: `branch_base_check.sh --base <baseRefName> --head <head>` and `audit_repo_branches.py --repo <owner/repo> --fetch` to check stacked ancestry, sibling overlap, and superseded fixes.
+   - `git-branch-strategies`: `branch_base_check.sh --base <baseRefName> --head <head>` and `audit_repo_branches.py --repo <owner/repo> --fetch` to check stacked ancestry, sibling overlap, and superseded fixes.
    - When `baseRefName` is non-default, inspect the delta against the default branch as well as the incremental base, and verify whether the intermediate base PR is merged or closed unmerged.
 
 **Exit Gate**: Snapshot captured; real changed-file set confirmed; domain lenses activated; unavailable checks explicitly listed in `gaps[]`.
@@ -96,7 +96,7 @@ No judgment or finding may be written before Phase 1 produces an immutable snaps
 
 **Why**: Static reading misses runtime regressions, broken assertions, and CI workflows that never discover new tests.
 
-1. Run repository test/lint suites strictly inside isolated worktrees (`github` `review_worktree.sh exec`, `git-expert` `wt_test.sh`, or repo validator such as `./validate.sh`). Never execute tests inside raw bundle `head/` directories or mutate the primary tree.
+1. Run repository test/lint suites strictly inside isolated worktrees (`github` `review_worktree.sh exec`, `git-worktrees` `wt_test.sh`, or repo validator such as `./validate.sh`). Never execute tests inside raw bundle `head/` directories or mutate the primary tree.
 2. On test changes or test-only diffs:
    - Check assertion strength, downstream shadowing, and test smells (`code-engineering` `test-and-mutation-verification.md`, `test-smells.md`).
    - Run whole-package mutation proof (`apply_mutation.py --check` followed by `mutation_check.sh` against head vs base) to distinguish `KILLED`, `SURVIVED`, and `PRE-EXISTING`. Never report an unapplied mutation pattern as a code gap.

@@ -48,7 +48,7 @@
     {
       "query": "Fix merge conflicts and rebase my feature branch onto origin/main",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Break this overwhelming task into 15-minute ADHD Pomodoro steps",

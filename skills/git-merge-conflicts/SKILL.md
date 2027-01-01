@@ -18,7 +18,7 @@ Guide for detecting, resolving, aborting, and recovering from Git conflicts duri
 - Use when a repository is in a `MERGING`, `REBASING`, `CHERRY-PICKING`, or `REVERTING` state.
 - Use when files contain conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) or `git status` reports unmerged paths.
 - Use when choosing between accepting ours/theirs, manually combining changes, aborting, or recovering a pre-conflict state via reflog.
-- Do NOT use for general Git operations (branching, worktrees, pushing, merge strategy selection) — route to `git-expert`.
+- Do NOT use for general Git operations (branching, worktrees, pushing, merge strategy selection) — route to the specialized Git skills (`git-branch-strategies`, `git-worktrees`, `git-cli`, `git-merge-strategies`).
 - Do NOT use for formatting Conventional Commit messages — route to `git-commit-message`.
 
 ## Prerequisites
@@ -123,5 +123,5 @@ git branch recovery-branch <sha> # save as a branch before resetting
 ## Maintenance Guide
 
 - Review if `scripts/merge_state.sh` changes flags or output format, or when Git conflict behavior changes.
-- Keep `git-expert` and `git-commit` routing aligned with this skill so conflict-resolution queries land here without duplicating full procedures.
-- Re-validate `evals/skills/git-merge-conflicts/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-merge-conflicts/evals.json` after editing description or workflow steps.
+- Keep `git-commit` and other Git skill routing aligned with this skill so conflict-resolution queries land here without duplicating full procedures.
+- Re-validate `evals/skills/git-merge-conflicts/evals.json` with `python3 scripts/evals.py evals/skills/git-merge-conflicts/evals.json --mode schema` after editing description or workflow steps.

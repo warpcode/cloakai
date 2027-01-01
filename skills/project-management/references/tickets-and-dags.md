@@ -70,4 +70,4 @@ Link commits and PRs using the repository's convention: GitHub (`Closes #N`, `Re
 | **Serial Chains (`A -> B -> C`)** | **Stacked Branches** | Branch `B` from `A`; set `B`'s PR base to `A` until `A` merges, then retarget `B` and rebase `--onto`. |
 | **Multi-Slice Epic Integration** | **Epic-Tree (`epic/<id>`)** | Independent children branch/PR into `epic/<id>`; dependent children stack on upstream. Merge `epic/<id>` to default branch when exit criteria pass. |
 
-For branch creation, conflict sync, and PR retargeting mechanics, load `git-expert` and `github`.
+For branch creation, conflict sync, and PR retargeting mechanics, load `git-branch-strategies`, `git-merge-conflicts`, and `github`.
