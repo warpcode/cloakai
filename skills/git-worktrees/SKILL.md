@@ -75,9 +75,11 @@ If not ignored, add the directory to `.gitignore` and commit that change before 
 #### Manual Creation
 
 ```bash
-path="$LOCATION/$BRANCH_NAME"
-git worktree add "$path" -b "$BRANCH_NAME" <base-ref>
+worktree_path="$LOCATION/$BRANCH_NAME"
+git worktree add "$worktree_path" -b "$BRANCH_NAME" <base-ref>
 ```
+
+Avoid naming the variable `path`: in zsh `path` is tied to `PATH`, so assigning it immediately removes `git` from command lookup.
 
 If `git worktree add` fails with a sandbox permission error, report the block and only retry outside the sandbox when authorized by the user.
 
