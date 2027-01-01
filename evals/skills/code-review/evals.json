@@ -49,7 +49,7 @@
     {
       "query": "Resolve a merge conflict in my working tree using merge_state.sh",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Create a draft GitHub pull request and list Dependabot alerts",

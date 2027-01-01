@@ -24,7 +24,7 @@
     {
       "query": "Resolve a merge conflict",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Push this branch",

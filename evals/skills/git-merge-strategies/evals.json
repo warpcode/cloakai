@@ -24,7 +24,7 @@
     {
       "query": "Fix my git merge conflict with unmerged paths in app.py",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Format a Conventional Commit message for this change",

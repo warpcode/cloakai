@@ -22,8 +22,8 @@ involves choosing or executing how changes land in a branch.
 - Use when choosing a merge type for a branch, PR, release, or `git pull`.
 - Use when executing explicit merges, fast-forward merges, rebases, or squash merges.
 - Use when syncing a branch with its remote or a PR branch with its base ref.
-- Do NOT use for merge-conflict detection or resolution — route to `git-expert`
-  conflict-resolution guidance.
+- Do NOT use for merge-conflict detection or resolution — route to
+  `git-merge-conflicts`.
 - Do NOT use for branch topology, parent selection, or naming — route to `git-expert`.
 - Do NOT use for Conventional Commit message formatting — route to `git-commit-message`.
 
