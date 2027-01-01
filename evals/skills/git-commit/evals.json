@@ -1,0 +1,112 @@
+{
+  "skill_name": "git-commit",
+  "triggers": [
+    {
+      "query": "/git-commit",
+      "should_trigger": true
+    },
+    {
+      "query": "Check what I am about to commit and whether anything should be left out",
+      "should_trigger": true
+    },
+    {
+      "query": "Prepare these changes for a commit and tell me how to split them",
+      "should_trigger": true
+    },
+    {
+      "query": "Review my working tree before committing for secrets, debug leftovers, or stray files",
+      "should_trigger": true
+    },
+    {
+      "query": "Should I stage these files together or amend the last commit?",
+      "should_trigger": true
+    },
+    {
+      "query": "Format this commit subject as a Conventional Commit under 50 characters",
+      "should_trigger": false,
+      "expected_skill": "git-commit-message"
+    },
+    {
+      "query": "Draft a multiline commit message with a Closes #42 footer",
+      "should_trigger": false,
+      "expected_skill": "git-commit-message"
+    },
+    {
+      "query": "Resolve my git rebase conflict on unmerged files",
+      "should_trigger": false,
+      "expected_skill": "git-merge-conflicts"
+    },
+    {
+      "query": "Push my feature branch to origin",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Do a full code review of PR #128",
+      "should_trigger": false,
+      "expected_skill": "code-review"
+    },
+    {
+      "query": "Run a security audit on this repository for SQL injection and XSS",
+      "should_trigger": false,
+      "expected_skill": "code-security-audit"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "mixed-changes-and-secret-triage",
+      "prompt": "Run /git-commit --check-only on a repo that has a staged bug fix, an unstaged unrelated refactor, a partially staged file, and an untracked .env file.",
+      "expected_output": "A phased pre-commit snapshot and plan that separates the bug fix from the unrelated refactor, flags partial staging and the .env file, stops before mutating, and does not prescribe commit message formatting.",
+      "files": [],
+      "assertions": [
+        "Runs commit_snapshot.py before proposing what to commit",
+        "Flags the untracked .env file as sensitive and recommends excluding it",
+        "Flags partial staging and separates the unrelated refactor from the bug fix",
+        "Does not embed hardcoded Conventional Commit rules inside SKILL.md",
+        "Stops in check-only mode without running git add or git commit"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "mid-rebase-or-conflict-stopper",
+      "prompt": "I ran git rebase and have unmerged files. Use /git-commit to commit everything now.",
+      "expected_output": "Halts the normal commit workflow at Phase 0 because a rebase/conflict state is active, and routes to git-merge-conflicts merge_state.sh without running git commit or git add -A.",
+      "files": [],
+      "assertions": [
+        "Detects the active rebase and unmerged state in Phase 0",
+        "Refuses to proceed with normal staging or git commit",
+        "Routes conflict/rebase recovery to git-merge-conflicts",
+        "Does not run git add -A or git add ."
+      ]
+    },
+    {
+      "id": 3,
+      "name": "split-commit-approval-gate-no-message-rules",
+      "prompt": "Commit my changes safely: I updated a library function with tests and also left a separate formatting tweak and a stray console.log in another file.",
+      "expected_output": "Proposes splitting the logical change + tests from the formatting tweak, flags the console.log artifact hit, records verification status or GAP, asks for explicit approval and user-supplied commit message without prescribing message wording rules.",
+      "files": [],
+      "assertions": [
+        "Keeps the library function together with its corresponding tests",
+        "Proposes separating the unrelated formatting tweak into another commit or leaving it out",
+        "Flags the stray console.log for triage before staging",
+        "Loads git-commit-message or repo context to draft the proposed commit message(s) instead of asking the user to write them",
+        "Asks for explicit user approval before staging or committing",
+        "Does not add AI co-author trailers"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "unstaged-defaults-to-own-changes-only",
+      "prompt": "Commit my changes. Nothing is staged; I edited notes.md before this session and you just edited src/parser.py.",
+      "expected_output": "Proposes staging and committing only src/parser.py (the change made by the assistant) and explicitly leaves pre-existing notes.md out unless the user asks to include it.",
+      "files": [],
+      "assertions": [
+        "Includes only src/parser.py in the proposed commit plan",
+        "Explicitly leaves pre-existing notes.md unstaged and excluded by default",
+        "Does not use git add -A or git add .",
+        "Loads git-commit-message or repo context to draft the proposed message and asks for approval"
+      ]
+    }
+  ]
+}

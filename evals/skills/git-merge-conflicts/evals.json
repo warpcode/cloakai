@@ -1,0 +1,88 @@
+{
+  "skill_name": "git-merge-conflicts",
+  "triggers": [
+    {
+      "query": "Fix my merge conflict in this repo",
+      "should_trigger": true
+    },
+    {
+      "query": "I have a rebase conflict with unmerged paths",
+      "should_trigger": true
+    },
+    {
+      "query": "Explain these <<<<<<< ======= >>>>>>> conflict markers",
+      "should_trigger": true
+    },
+    {
+      "query": "How do I abort a cherry-pick in progress?",
+      "should_trigger": true
+    },
+    {
+      "query": "Recover an accidentally aborted rebase using reflog",
+      "should_trigger": true
+    },
+    {
+      "query": "Format a Conventional Commit message for this change",
+      "should_trigger": false,
+      "expected_skill": "git-commit-message"
+    },
+    {
+      "query": "Create a new isolated git worktree for a feature branch",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Should I use squash merge or explicit merge for this branch?",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Create a GitHub pull request from my current branch",
+      "should_trigger": false,
+      "expected_skill": "github"
+    },
+    {
+      "query": "Check my staged changes before committing",
+      "should_trigger": false,
+      "expected_skill": "git-commit"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "triage-merge-conflict-first",
+      "prompt": "My git pull left unmerged paths and conflict markers in two files. Help me resolve them.",
+      "expected_output": "Runs merge_state.sh first, explains conflict marker anatomy, presents resolution strategies, and asks for confirmation before accepting either side wholesale.",
+      "files": [],
+      "assertions": [
+        "Runs or recommends merge_state.sh as the first call before reading full diffs",
+        "Identifies ours (<<<<<<< to =======) and theirs (======= to >>>>>>>)",
+        "Asks for user confirmation before accepting either side or auto-resolving"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "rebase-conflict-continue",
+      "prompt": "I am mid-rebase and resolved a conflict in app.py. How do I continue without hanging on an editor?",
+      "expected_output": "Instructs staging app.py with git add and continuing non-interactively with GIT_EDITOR=true git rebase --continue, without applying git-commit-message formatting rules.",
+      "files": [],
+      "assertions": [
+        "Requires staging resolved files with git add before continuing",
+        "Passes GIT_EDITOR=true or -c core.editor=true to git rebase --continue",
+        "Does not apply Conventional Commit authoring rules to git rebase --continue"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "abort-and-reflog-recovery",
+      "prompt": "I want to discard my broken merge safely, and also know how to recover if I abort the wrong operation.",
+      "expected_output": "Recommends git merge --abort over destructive git reset --hard and provides the git reflog recovery steps.",
+      "files": [],
+      "assertions": [
+        "Prefers git merge --abort over git reset --hard",
+        "Warns that git reset --hard is destructive if mentioned",
+        "Provides git reflog steps to locate and restore a pre-conflict SHA"
+      ]
+    }
+  ]
+}

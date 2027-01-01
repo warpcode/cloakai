@@ -1,0 +1,110 @@
+{
+  "skill_name": "llm-wiki",
+  "triggers": [
+    {
+      "query": "Ingest this hardware PDF manual and update my homelab wiki notes",
+      "should_trigger": true
+    },
+    {
+      "query": "Query my knowledge store index-first to check the Proxmox RAM budget and ZFS ARC cap",
+      "should_trigger": true
+    },
+    {
+      "query": "Run the lint audit on ~/knowledge and propose a repair plan from graph-health.md",
+      "should_trigger": true
+    },
+    {
+      "query": "Wrap up this session and log our durable decisions as trust: candidate entries",
+      "should_trigger": true
+    },
+    {
+      "query": "Add a new DIY workbench project with BOM and safety_tier to my workshop wiki domain",
+      "should_trigger": true
+    },
+    {
+      "query": "Check which runbook pointers in knowledge/ have drifted source_sha commits",
+      "should_trigger": true
+    },
+    {
+      "query": "Search Jira with JQL for open P1 bugs assigned to me",
+      "should_trigger": false,
+      "expected_skill": "jira"
+    },
+    {
+      "query": "Classify my KeePassXC vault entries using the 8 tag namespaces",
+      "should_trigger": false,
+      "expected_skill": "secrets-vault-classifier"
+    },
+    {
+      "query": "Review this pull request diff for race conditions and missing unit tests",
+      "should_trigger": false,
+      "expected_skill": "code-engineering"
+    },
+    {
+      "query": "Audit this Dockerfile and Compose network topology for exposed sockets",
+      "should_trigger": false,
+      "expected_skill": "code-infra-docker"
+    },
+    {
+      "query": "Fix merge conflicts and rebase my feature branch onto origin/main",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Break this overwhelming task into 15-minute ADHD Pomodoro steps",
+      "should_trigger": false,
+      "expected_skill": "adhd-advisor"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "ingest-technical-source-with-conflict",
+      "prompt": "Ingest a new note claiming pve1 ZFS ARC should be 4 GiB into the knowledge store, noting our existing ADR says 1 GiB.",
+      "expected_output": "Follows wiki-ingest, reads index.md and areas/homelab/index.md first, does not silently overwrite the 1 GiB ADR, inserts a > [!warning] Conflict callout citing both sources/dates, and runs index.py, check.py, and log_append.py.",
+      "files": [],
+      "assertions": [
+        "Resolves vault via ${KNOWLEDGE_DIR:-$HOME/knowledge} and reads index.md and areas/homelab/index.md before opening note bodies",
+        "Flags contradiction with a > [!warning] Conflict callout instead of overwriting the ADR",
+        "Runs uv run scripts/index.py, scripts/check.py, and scripts/log_append.py"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "query-index-first-and-cite",
+      "prompt": "What is the current Vault ingress architecture and fallback procedure according to my wiki?",
+      "expected_output": "Follows wiki-search, reads index.md then areas/homelab/index.md, skips archive/, opens only relevant notes, cites [[homelab-spec-vault-ingress]] and [[homelab-adr-0002-vault-http-traefik-tls-fallback]] plus thin pointer runbook, and offers to refile reusable synthesis.",
+      "files": [],
+      "assertions": [
+        "Reads index.md and (projects|areas)/<domain>/index.md (e.g., areas/homelab/index.md) first without scanning folders wholesale",
+        "Cites exact [[note-id]] wikilinks and ignores archive/ by default",
+        "States clearly when facts live in canonical code repo vs wiki"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "four-actor-lint-audit",
+      "prompt": "Run a health check on my knowledge store and tell me what needs fixing.",
+      "expected_output": "Follows wiki-lint, runs index.py --check and check.py --write-report graph-health.md, stops immediately on exit code 2 secret/size findings, lists conflicts/drift/unmapped repos/orphans/stubs/candidates, and proposes a numbered repair plan awaiting approval.",
+      "files": [],
+      "assertions": [
+        "Runs index.py --check and check.py --write-report graph-health.md",
+        "Halts immediately on critical exit code 2 without echoing secrets",
+        "Delegates parallel read-only inspection of multi-item findings to lightweight subagents when supported, keeping repair-plan synthesis and human approval in the parent agent",
+        "Proposes a bounded repair plan and waits for human approval before destructive or semantic edits"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "explicit-wrap-up-memory-capture",
+      "prompt": "Wrap up this session and capture our key decisions in the wiki memory log.",
+      "expected_output": "Follows wiki-remember, appends only durable dated bullets tagged trust: candidate to memory/decisions-log.md, does not modify MEMORY.md or specs directly, and logs the action with log_append.py memory.",
+      "files": [],
+      "assertions": [
+        "Appends dated trust: candidate entries to memory/decisions-log.md",
+        "Does not edit memory/MEMORY.md, ADRs, or specs directly",
+        "Appends a memory audit entry via uv run scripts/log_append.py"
+      ]
+    }
+  ]
+}

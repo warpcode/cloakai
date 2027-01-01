@@ -1,0 +1,66 @@
+{
+  "skill_name": "agent-prompts",
+  "triggers": [
+    {"query": "Design a system prompt for a fact-based technical auditor", "should_trigger": true},
+    {"query": "Which prompt pattern should I use for ambiguous user requests?", "should_trigger": true},
+    {"query": "Add a Mermaid diagram to my orchestration prompt", "should_trigger": true},
+    {"query": "Write a prompt structure for an unattended scheduled repo maintenance agent", "should_trigger": true},
+    {"query": "Refactor this prompt to remove manual think-step-by-step scaffolding", "should_trigger": true},
+    {"query": "Structure a phase-gated workflow prompt with exit gates and a verification checklist", "should_trigger": true},
+    {"query": "How should an always-on AGENTS.md root memory body differ from a scoped domain rule?", "should_trigger": true},
+    {"query": "Validate hooks.json", "should_trigger": false, "expected_skill": "agent-hooks"},
+    {"query": "Create a subagent frontmatter for Cursor", "should_trigger": false, "expected_skill": "agent-subagents"},
+    {"query": "Scaffold a skill with evals", "should_trigger": false, "expected_skill": "agent-skills"},
+    {"query": "Write a cover letter email", "should_trigger": false, "expected_skill": "document-authoring"},
+    {"query": "Summarise this meeting transcript", "should_trigger": false, "expected_skill": "summariser"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "design-auditor-prompt",
+      "prompt": "Write a system prompt for an agent that audits PRs and must not invent findings.",
+      "expected_output": "A prompt using explicit Markdown sections, negative constraints, cite-or-abstain grounding, and a rubric output contract.",
+      "files": [],
+      "assertions": [
+        "Uses explicit Markdown sections (Context, Rules, Task, Output Contract) and negative constraints",
+        "Includes cite-or-abstain",
+        "Defines an explicit output contract"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "schedule-maintenance-agent",
+      "prompt": "How should I structure a prompt for an unattended scheduled agent that runs on a local repo clone?",
+      "expected_output": "Uses the Scheduled / Unattended Agent skeleton in references/roles-and-orchestrators.md covering unattended VM constraints, no-op success, baseline/focus-slice orient, local dedupe gate with blind-spot disclosure, threshold/do-not-ship list, no repo litter, and honest verification.",
+      "files": [],
+      "assertions": [
+        "References the Scheduled / Unattended Agent skeleton in references/roles-and-orchestrators.md",
+        "Includes unattended environment constraints, no-op success, local dedupe blind-spot disclosure, threshold/do-not-ship gate, no repo litter, and honest verification"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "trim-scaffolding",
+      "prompt": "Modernize a prompt that says think step by step and has 12 few-shot examples.",
+      "expected_output": "Defines done and constraints, drops manual CoT, and keeps few-shot only for fragile syntax.",
+      "files": [],
+      "assertions": [
+        "Removes think-step-by-step scaffolding",
+        "Goes zero-shot by default"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "choose-prompt-body-structure",
+      "prompt": "Give me a body structure skeleton for a phase-gated release workflow and explain how it differs from global AGENTS.md memory, a scoped domain standard, and a verification checklist.",
+      "expected_output": "Routes to references/ (workflows-and-checklists, memory-and-rules) and provides concrete skeletons distinguishing always-on global memory, domain standards, phase-gated workflows with exit gates, and binary verification checklists.",
+      "files": [],
+      "assertions": [
+        "Includes the stored-prompt envelope (# Name/Topic + purpose, When to Use, Prerequisites when applicable, Maintenance Guide, and References when applicable)",
+        "Provides a concrete phase-gated workflow skeleton with invariants, phases, exit gates, and approval gate",
+        "Distinguishes global root memory (map/commands/non-negotiables) from scoped domain standards and audit checklists",
+        "Keeps prompt body skeletons harness-agnostic without frontmatter dialect keys"
+      ]
+    }
+  ]
+}

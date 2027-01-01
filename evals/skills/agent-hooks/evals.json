@@ -1,0 +1,51 @@
+{
+  "skill_name": "agent-hooks",
+  "triggers": [
+    {"query": "Create a PreToolUse hook that blocks rm -rf and DROP TABLE", "should_trigger": true},
+    {"query": "Add a PostToolUse hook running ruff on modified files", "should_trigger": true},
+    {"query": "Validate my hooks.json matchers and events", "should_trigger": true},
+    {"query": "Simulate path-scoped rules with a UserPromptSubmit hook", "should_trigger": true},
+    {"query": "Write an OpenCode plugin that guards file access", "should_trigger": true},
+    {"query": "Write an AGENTS.md convention for naming", "should_trigger": false, "expected_skill": "agent-rules"},
+    {"query": "Create a subagent for refactoring", "should_trigger": false, "expected_skill": "agent-subagents"},
+    {"query": "Create a /test slash command", "should_trigger": false, "expected_skill": "agent-commands"},
+    {"query": "Add evals to my skill", "should_trigger": false, "expected_skill": "agent-skills"},
+    {"query": "Run a git pre-commit hook for lint", "should_trigger": false, "expected_skill": "git-expert"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "create-security-gate",
+      "prompt": "Create a PreToolUse hook that blocks destructive shell commands for Claude Code.",
+      "expected_output": "A hook config following SKILL.md with a matcher and blocking handler.",
+      "files": [],
+      "assertions": [
+        "Uses a PreToolUse event with a Bash matcher",
+        "Blocks via the platform's deny mechanism",
+        "Includes a valid handler type and explicit numeric timeout"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "stop-verifier",
+      "prompt": "Make the agent run the test suite before it may finish.",
+      "expected_output": "A Stop hook following SKILL.md that blocks completion on failure.",
+      "files": [],
+      "assertions": [
+        "Uses a Stop event",
+        "Blocks completion when tests fail"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "rule-vs-hook",
+      "prompt": "Should secret scanning be a rule or a hook?",
+      "expected_output": "Recommends a hook for enforcement, optionally paired with a rule for guidance.",
+      "files": [],
+      "assertions": [
+        "States hooks enforce deterministically",
+        "Optionally pairs with a rule"
+      ]
+    }
+  ]
+}

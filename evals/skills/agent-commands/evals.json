@@ -1,0 +1,64 @@
+{
+  "skill_name": "agent-commands",
+  "triggers": [
+    {"query": "Create a /review slash command that injects the git diff", "should_trigger": true},
+    {"query": "Validate my .prompt.md placeholders and shell pre-exec safety", "should_trigger": true},
+    {"query": "Create an OpenCode /review slash command using positional arguments", "should_trigger": true},
+    {"query": "Convert my legacy .agents/workflows and .gemini/commands/*.toml files into Agent Skills", "should_trigger": true},
+    {"query": "Create a Claude Code scripted JS workflow under .claude/workflows/", "should_trigger": true},
+    {"query": "Migrate my deprecated .github/prompts and .cursor/commands files to agent skills", "should_trigger": true},
+    {"query": "Create a subagent persona for code review", "should_trigger": false, "expected_skill": "agent-subagents"},
+    {"query": "Add a Stop hook that runs tests", "should_trigger": false, "expected_skill": "agent-hooks"},
+    {"query": "Author a SKILL.md with evals", "should_trigger": false, "expected_skill": "agent-skills"},
+    {"query": "Write an AGENTS.md rule for commit style", "should_trigger": false, "expected_skill": "agent-rules"},
+    {"query": "Draft a git commit message", "should_trigger": false, "expected_skill": "git-commit-message"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "create-parameterized-command",
+      "prompt": "Create an OpenCode /refactor command under .opencode/commands/ taking a file path and a goal.",
+      "expected_output": "An OpenCode command file (.opencode/commands/refactor.md) with frontmatter and positional/$ARGUMENTS placeholders following OpenCode's greedy highest positional rule.",
+      "files": [],
+      "assertions": [
+        "Places the file at .opencode/commands/refactor.md with valid description frontmatter",
+        "Uses OpenCode positional ($1, $2) or $ARGUMENTS placeholders correctly",
+        "Uses a lowercase hyphenated filename matching platform conventions"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "audit-shell-preexec",
+      "prompt": "Audit this command that pre-executes shell with user input interpolated.",
+      "expected_output": "Flags unsafe interpolation and proposes a parameterized or allowlisted form.",
+      "files": [],
+      "assertions": [
+        "Flags unquoted user input in shell pre-exec",
+        "Proposes a safe alternative"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "command-vs-skill",
+      "prompt": "Should a reusable multi-file deployment package with scripts and evals be a slash command or a skill?",
+      "expected_output": "Recommends a skill package for reusable multi-file resources, scripts, and evals, optionally fronted by a /name command entrypoint.",
+      "files": [],
+      "assertions": [
+        "Cites the artifact decision matrix",
+        "Distinguishes explicit /name command entrypoints from multi-file skill packages with references/scripts/evals"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "migrate-deprecated-commands-to-skills",
+      "prompt": "My team has legacy .github/prompts/deploy.prompt.md, .cursor/commands/release.md, and .codex/prompts/check.md files. Are they deprecated and how should we migrate them?",
+      "expected_output": "Identifies all three as deprecated (Codex removed), maps each to its target SKILL.md path (stripping .prompt.md, relocating Copilot model/tools overrides, dropping Cursor command-only keys, refactoring Codex placeholders into natural language), and links to ../agent-skills/SKILL.md#invocation-control and each platform section for manual-only invocation behavior without duplicating frontmatter keys.",
+      "files": [],
+      "assertions": [
+        "Identifies VS Code .prompt.md, Cursor .cursor/commands, and Codex .codex/prompts as deprecated",
+        "Gives exact conversion steps (target SKILL.md paths, unsupported key cleanup, and placeholder refactoring)",
+        "Links to ../agent-skills/SKILL.md#invocation-control and the platform sections for manual-only invocation behavior"
+      ]
+    }
+  ]
+}

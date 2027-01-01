@@ -1,0 +1,100 @@
+{
+  "skill_name": "git-merge-strategies",
+  "triggers": [
+    {
+      "query": "Which merge strategy should I use for this feature branch?",
+      "should_trigger": true
+    },
+    {
+      "query": "Should I squash merge or create an explicit merge commit for this release?",
+      "should_trigger": true
+    },
+    {
+      "query": "How do I update my feature branch from main with rebase or merge?",
+      "should_trigger": true
+    },
+    {
+      "query": "Explain fast-forward vs rebase merge history",
+      "should_trigger": true
+    },
+    {
+      "query": "Sync my PR branch with its base using pr_sync.sh",
+      "should_trigger": true
+    },
+    {
+      "query": "Fix my git merge conflict with unmerged paths in app.py",
+      "should_trigger": false,
+      "expected_skill": "git-merge-conflicts"
+    },
+    {
+      "query": "Format a Conventional Commit message for this change",
+      "should_trigger": false,
+      "expected_skill": "git-commit-message"
+    },
+    {
+      "query": "Create a new isolated git worktree for a feature branch",
+      "should_trigger": false,
+      "expected_skill": "git-expert"
+    },
+    {
+      "query": "Check my staged changes before committing",
+      "should_trigger": false,
+      "expected_skill": "git-commit"
+    },
+    {
+      "query": "Create a GitHub pull request from my current branch",
+      "should_trigger": false,
+      "expected_skill": "github"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "squash-completed-feature-release",
+      "prompt": "We are releasing a completed feature branch into main and the branch has noisy WIP commits. Which merge type should we use and why?",
+      "expected_output": "Selects squash-on-merge to condense the feature branch into one commit on the release branch, notes that no merge commit is created and individual commit history is lost, and defers to explicit project conventions if they exist.",
+      "files": [],
+      "assertions": [
+        "Selects squash-on-merge for releasing a completed feature branch",
+        "Explains that squash produces a single commit with no merge commit and loses individual commit history",
+        "Defers to explicit project or team conventions over the default matrix"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "explicit-merge-for-shared-branches",
+      "prompt": "A shared release branch needs changes from another shared feature branch with a visible integration point. Should we rebase or explicitly merge, and what command should we use?",
+      "expected_output": "Chooses an explicit merge with git merge to create a two-parent merge commit, preserves shared history, and rejects rebasing shared/public branches.",
+      "files": [],
+      "assertions": [
+        "Chooses explicit merge with git merge rather than rebase",
+        "States the merge commit preserves full history and shows the integration point",
+        "States never to rebase shared or public branches"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "rebase-private-branch-safely",
+      "prompt": "Clean up my private local feature branch onto latest main and sync remote changes without merge commits. What merge types and safety rules apply?",
+      "expected_output": "Uses rebase or fast-forward for the private branch and git pull --rebase for syncing, prohibits rebasing shared/public branches, and requires confirmation plus --force-with-lease for any force push.",
+      "files": [],
+      "assertions": [
+        "Chooses rebase or fast-forward for a private branch and git pull --rebase for remote sync",
+        "Warns never to rebase shared or public branches",
+        "Requires user confirmation and --force-with-lease instead of plain --force"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "scripted-pr-sync-defaults-and-approval",
+      "prompt": "Use the bundled script to update PR #123 with its base branch and explain what base ref it will use.",
+      "expected_output": "Selects pr_sync.sh, notes it merges the base ref into the PR branch in an isolated worktree, auto-detects the repository default branch instead of hardcoding main or master, and asks for approval before its automatic push.",
+      "files": [],
+      "assertions": [
+        "References the bundled scripts/pr_sync.sh script",
+        "Notes --base defaults to the auto-detected repository default branch rather than a hardcoded main or master",
+        "Asks for user approval because the script pushes the updated branch to origin"
+      ]
+    }
+  ]
+}

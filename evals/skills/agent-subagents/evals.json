@@ -1,0 +1,51 @@
+{
+  "skill_name": "agent-subagents",
+  "triggers": [
+    {"query": "Create a read-only code reviewer subagent for Claude Code", "should_trigger": true},
+    {"query": "Validate my Antigravity subagent frontmatter and tool list", "should_trigger": true},
+    {"query": "Design a coordinator agent that fans out to three specialist subagents", "should_trigger": true},
+    {"query": "Convert this .claude/agents file to a Copilot .agent.md", "should_trigger": true},
+    {"query": "What frontmatter keys, model enums, and tool names does Antigravity allow in subagents?", "should_trigger": true},
+    {"query": "Validate my skill package and eval coverage", "should_trigger": false, "expected_skill": "agent-skills"},
+    {"query": "Write a /review slash command with a diff argument", "should_trigger": false, "expected_skill": "agent-commands"},
+    {"query": "Add a PostToolUse formatter hook", "should_trigger": false, "expected_skill": "agent-hooks"},
+    {"query": "Create a Bolt scheduled maintenance prompt", "should_trigger": false, "expected_skill": "agent-prompts"},
+    {"query": "Review this PR diff for SQL injection", "should_trigger": false, "expected_skill": "code-engineering"}
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "create-auditor-agent",
+      "prompt": "Create a read-only security auditor subagent for Claude Code and Copilot.",
+      "expected_output": "An agent definition with least-privilege tools (read allowed, edit and bash denied) and platform-correct frontmatter.",
+      "files": [],
+      "assertions": [
+        "Denies file-edit tools and denies unrestricted shell access",
+        "Uses the platform-specific frontmatter documented in SKILL.md",
+        "Uses a lowercase hyphenated filename and valid platform extension"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "validate-antigravity-agent",
+      "prompt": "Check whether this Antigravity subagent file (.agents/agents/reviewer.md) is valid and fix any issues:\n\n---\nname: Broken_Reviewer\nmodel: claude-3-5-sonnet\ntemperature: 0.1\ntools:\n  - bash_exec\n---\nReview code changes.",
+      "expected_output": "Audits the file against Antigravity's documented keys, model enums, and attested tool list, reporting each issue (missing description, invalid name/model/tools, undocumented temperature key) with corrected frontmatter.",
+      "files": [],
+      "assertions": [
+        "Audits against Antigravity's documented keys, model enums, and attested tool names",
+        "Reports each failing check with its fix and provides corrected frontmatter"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "agent-vs-skill-boundary",
+      "prompt": "We need an isolated context window with a cheaper model tier and read-only tool permissions. Should that be a skill or a subagent?",
+      "expected_output": "Recommends a subagent for isolated execution context, model tier, and tool permissions rather than a skill, citing the artifact decision matrix.",
+      "files": [],
+      "assertions": [
+        "Cites the artifact decision matrix",
+        "Recommends a subagent because skills run in the caller's active context without separate tool/model isolation"
+      ]
+    }
+  ]
+}
