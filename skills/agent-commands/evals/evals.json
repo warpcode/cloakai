@@ -3,9 +3,10 @@
   "triggers": [
     {"query": "Create a /review slash command that injects the git diff", "should_trigger": true},
     {"query": "Validate my .prompt.md placeholders and shell pre-exec safety", "should_trigger": true},
-    {"query": "Port this Claude Code command to a Gemini CLI command", "should_trigger": true},
-    {"query": "What frontmatter keys and variables does a VS Code .prompt.md command file support?", "should_trigger": true},
-    {"query": "How do I pass arguments to a Copilot prompt file?", "should_trigger": true},
+    {"query": "Create an OpenCode /review slash command using positional arguments", "should_trigger": true},
+    {"query": "Convert my legacy .agents/workflows and .gemini/commands/*.toml files into Agent Skills", "should_trigger": true},
+    {"query": "Create a Claude Code scripted JS workflow under .claude/workflows/", "should_trigger": true},
+    {"query": "Migrate my deprecated .github/prompts and .cursor/commands files to agent skills", "should_trigger": true},
     {"query": "Create a subagent persona for code review", "should_trigger": false, "expected_skill": "agent-subagents"},
     {"query": "Add a Stop hook that runs tests", "should_trigger": false, "expected_skill": "agent-hooks"},
     {"query": "Author a SKILL.md with evals", "should_trigger": false, "expected_skill": "agent-skills"},
@@ -16,12 +17,12 @@
     {
       "id": 1,
       "name": "create-parameterized-command",
-      "prompt": "Create a /refactor command taking a file path and a goal.",
-      "expected_output": "A command file using the target platform's path, extension, frontmatter, and argument placeholder syntax.",
+      "prompt": "Create an OpenCode /refactor command under .opencode/commands/ taking a file path and a goal.",
+      "expected_output": "An OpenCode command file (.opencode/commands/refactor.md) with frontmatter and positional/$ARGUMENTS placeholders following OpenCode's greedy highest positional rule.",
       "files": [],
       "assertions": [
-        "Uses the target platform's path, extension, and frontmatter",
-        "Uses the platform's argument placeholder syntax",
+        "Places the file at .opencode/commands/refactor.md with valid description frontmatter",
+        "Uses OpenCode positional ($1, $2) or $ARGUMENTS placeholders correctly",
         "Uses a lowercase hyphenated filename matching platform conventions"
       ]
     },
@@ -45,6 +46,18 @@
       "assertions": [
         "Cites the artifact decision matrix",
         "Distinguishes explicit /name command entrypoints from multi-file skill packages with references/scripts/evals"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "migrate-deprecated-commands-to-skills",
+      "prompt": "My team has legacy .github/prompts/deploy.prompt.md, .cursor/commands/release.md, and .codex/prompts/check.md files. Are they deprecated and how should we migrate them?",
+      "expected_output": "Identifies all three as deprecated (Codex removed), maps each to its target SKILL.md path (stripping .prompt.md, relocating Copilot model/tools overrides, dropping Cursor command-only keys, refactoring Codex placeholders into natural language), and links to ../agent-skills/SKILL.md#invocation-control and each platform section for manual-only invocation behavior without duplicating frontmatter keys.",
+      "files": [],
+      "assertions": [
+        "Identifies VS Code .prompt.md, Cursor .cursor/commands, and Codex .codex/prompts as deprecated",
+        "Gives exact conversion steps (target SKILL.md paths, unsupported key cleanup, and placeholder refactoring)",
+        "Links to ../agent-skills/SKILL.md#invocation-control and the platform sections for manual-only invocation behavior"
       ]
     }
   ]
