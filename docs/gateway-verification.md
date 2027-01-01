@@ -3,6 +3,9 @@
 **Issue:** [#17](https://github.com/warpcode/cloakai/issues/17) · **Epic:** [#11](https://github.com/warpcode/cloakai/issues/11)
 **Method:** the same one Phase 0 used. Assume nothing, measure it. Host: 4 cores, 15.4 GB RAM, Docker 29.8.1.
 
+> [!NOTE]
+> Historical design verification record. The planned gateway described here was later built and removed once clients could spawn agent images directly over stdio MCP; that tooling and its reaper/cold-start scripts (`scripts/cloakai-reap.py`, `scripts/test_reaper.py`, `scripts/measure_coldstart.py`) were later removed from the repository. Only `docs/gateway-coldstart.json` remains. See [README.md](../README.md).
+
 No gateway code was written. This resolves the questions #17 says must be answered before building,
 and **one of them turns out to be architecturally contradictory as written.**
 

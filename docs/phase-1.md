@@ -2,6 +2,9 @@
 
 **Issue:** [#13](https://github.com/warpcode/cloakai/issues/13) · **Epic:** [#11](https://github.com/warpcode/cloakai/issues/11)
 
+> [!NOTE]
+> Historical Phase 1 record. The plugin targets (6 including `gemini-cli`), the `dev` and `big-pickle` plugins, the 77-test compiler, and the `clients/` tree described below were later removed from the repository; the current repository layout is documented in [README.md](../README.md).
+
 The thesis test. One source, five targets, one edited file.
 
 ---

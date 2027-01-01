@@ -3,6 +3,9 @@
 **Issue:** [#12](https://github.com/warpcode/cloakai/issues/12) · **Epic:** [#11](https://github.com/warpcode/cloakai/issues/11)
 **Date:** 2026-09-28 · **Host:** Linux 5.x, Docker 29.8.1, Compose v5.5.1
 
+> [!NOTE]
+> Historical Phase 0 verification record. Probe files in [`probes/`](probes/) remain intact; the plugin/agent runtime they probe (`agent.json` network modes, stdio MCP bridges) was later removed from the repository. For the current repository contents (local/Colab inference stacks, skills, and instructions), see [README.md](../../README.md).
+
 Every command below was run on the host. Reproduce with the files in [`probes/`](probes/). No
 production code was written, and no fix was required — all five checks pass, so nothing invalidated a
 design decision. Per the issue's non-goals, nothing was implemented as a fix either way.

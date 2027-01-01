@@ -3,6 +3,9 @@
 **Issue:** [#14](https://github.com/warpcode/cloakai/issues/14) · **Epic:** [#11](https://github.com/warpcode/cloakai/issues/11)
 **Depends on:** [Phase 0](verification/phase-0.md) Checks 1, 3, 4 — and [Phase 1](phase-1.md)
 
+> [!NOTE]
+> Historical Phase 2 record. The agent-isolation `infra/compose.yml`, `infra/litellm.yaml`, `infra/mock-upstream.py`, and managed `internal`/`egress` proxy stack described below were later removed in favor of direct per-container execution over stdio MCP; that tooling, along with the `agents/` tree, has since been retired from the repository. See [README.md](../README.md).
+
 ---
 
 ## Verdict
