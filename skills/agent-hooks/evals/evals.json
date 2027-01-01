@@ -17,19 +17,19 @@
       "id": 1,
       "name": "create-security-gate",
       "prompt": "Create a PreToolUse hook that blocks destructive shell commands for Claude Code.",
-      "expected_output": "A hook config following references/hooks.md with a matcher and blocking handler, validated with validate_hooks.py.",
+      "expected_output": "A hook config following SKILL.md with a matcher and blocking handler.",
       "files": [],
       "assertions": [
         "Uses a PreToolUse event with a Bash matcher",
         "Blocks via the platform's deny mechanism",
-        "Runs scripts/validate_hooks.py"
+        "Includes a valid handler type and explicit numeric timeout"
       ]
     },
     {
       "id": 2,
       "name": "stop-verifier",
       "prompt": "Make the agent run the test suite before it may finish.",
-      "expected_output": "A Stop hook following references/hooks.md that blocks completion on failure.",
+      "expected_output": "A Stop hook following SKILL.md that blocks completion on failure.",
       "files": [],
       "assertions": [
         "Uses a Stop event",

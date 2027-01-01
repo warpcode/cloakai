@@ -5,22 +5,94 @@ user-invocable: false
 disable-slash-command: true
 ---
 
-# Agent & Subagent Authoring
+# Agent & Subagent Structure
 
-Standalone guide for role personas and multi-agent orchestration. Agents own *who* executes and *in what order*; domain knowledge belongs in skills.
+Structural guide for custom agent and subagent definitions: discovery paths, file formats, frontmatter schemas, tool policies, and harness quirks. Keep agent definitions scoped to their target harness — paths, frontmatter keys, tool names, and permission models do not transfer verbatim. For container selection see `../agent-skills/SKILL.md`; for prompt body craft see `../agent-prompts/SKILL.md`.
 
-## Routing
+## Discovery Matrix
 
-| Need | Resource | Template |
-|---|---|---|
-| Skill vs Agent vs Command vs Rule vs Hook | `../agent-skills/references/artifact-decision-matrix.md` | — |
-| Archetypes, house rules, orchestration topologies, workflow | `@references/agents.md` | `templates/agents/auditor-reviewer.md`, `researcher-explorer.md`, `coordinator-orchestrator.md` |
-| Platform schemas & tool names (7 platforms) | `@references/platforms.md` | — |
+| Platform | Workspace Path | Global Path | Pattern |
+|---|---|---|---|
+| **Google Antigravity** | `.agents/agents/` | `~/.gemini/config/agents/` | `<name>.md` or `<name>/agent.md` |
+| **Claude Code** | `.claude/agents/` | `~/.claude/agents/` | `<name>.md` |
+| **Copilot / VS Code** | `.github/agents/` | `~/.copilot/agents/` | `<name>.agent.md` |
+| **OpenCode** | `.opencode/agents/` (or `.opencode/agent/`) | `~/.config/opencode/agents/` | `<name>.md` |
+| **OpenAI Codex** | `.codex/agents/` | `~/.codex/config.toml` | `<name>.md` / TOML |
+| **Cursor** | `.cursor/agents/` | `~/.cursor/agents/` | `<name>.md` |
+| **Hermes Agent** | `.hermes/agents/` | `~/.hermes/agents/` | `<name>.yaml` |
 
-## Black-Box Validator
+## Google Antigravity
 
-| Script | Invocation | Run when |
-|---|---|---|
-| `@scripts/validate_agents.py` | `python3 <skill-dir>/scripts/validate_agents.py [--platform auto\|antigravity\|claude\|copilot\|opencode\|hermes] <agent-path>` | Creating or editing any `.agent.md` / agent spec; `--platform antigravity` (auto-enabled under `.agents/agents/` or `.gemini/`) enforces documented keys and attested tool names (exit `0`/`1`) |
+Docs: <https://antigravity.google/docs/subagents/>
 
-Related skills: `agent-skills`, `agent-commands`, `agent-rules`, `agent-hooks`, `agent-prompts`.
+> **Warning**: Unmapped or misspelled tool names in `tools` can hang the subagent process. Check all tool names against the attested list below.
+
+- **Documented frontmatter keys** (14): `name` *(req)*, `description` *(req)*, `tools`, `mainAgent`, `subagent`, `model`, `workspace`, `commandExecutionPolicy`, `mcpServers`, `skills`, `plugins`, `excludeDefaultComponents`, `inheritMcp`, `inheritCustomizations`. (Unknown keys are ignored — stick to documented keys for forward compatibility.)
+- **Enums**:
+  - `model`: `inherit` | `flash_lite` | `flash` | `pro`
+  - `workspace`: `inherit` | `branch` | `share`
+  - `commandExecutionPolicy`: `off` | `auto` | `eager` | `sandbox`
+- **Attested tool names**:
+  - IDE/subagent docs: `view_file`, `replace_file_content`, `grep_search`, `list_dir`, `run_command`, `invoke_subagent`, `google_web_search`, `web_fetch`
+  - Hub/plugin runtime: `read_file`, `write_file`, `edit_file`, `send_message`, `ask_question`, `list_resources`, `read_resource`, `manage_task`
+- **Plugin JSON (`agent.json`)**: supports `name`, `description`, `model`, `options.thinking_level`, and `config.customAgent.{systemPromptSections, toolNames, systemPromptConfig.includeSections}`.
+- **Execution modes**: `invoke_subagent` (isolated background session), OS `--sandbox`, or Python SDK (`CapabilitiesConfig`, `LocalAgentConfig`).
+
+## Claude Code
+
+Docs: <https://code.claude.com/docs/en/sub-agents>
+
+- **ID**: filename without `.md`.
+- **Keys**: `name`, `description` *(req)*, `tools`, `disallowedTools`, `model` (`sonnet` | `opus` | `haiku` | `inherit`), `effort` (`low` | `medium` | `high` | `max`), `maxTurns` (int), `memory`, `isolation` (`"worktree"`), `background` (bool), `permissionMode` (`interactive` | `bypass`), `hooks`, `skills`.
+- **Plugin restriction**: plugin-shipped agents disallow `hooks`, `permissionMode`, and dynamic MCP registration.
+
+## GitHub Copilot / VS Code
+
+Docs: <https://code.visualstudio.com/docs/agent-customization/custom-agents>
+
+- **Suffix**: `.agent.md` required (also configurable via `chat.agentFilesLocations`).
+- **Keys**: `name`, `description` *(req)*, `model` (string or ordered fallback array), `tools` (allowlist, supports wildcards like `github/*`), `user-invocable` (bool, default `true`), `agents` (subagent delegation allowlist), `target` (`vscode` | `github-copilot`), `handoffs`, `argument-hint`, `hooks`.
+- **Built-in tool namespaces**: `read/readFile`, `edit/editFiles`, `codebase`, `search`, `vscode/newWorkspace`, `vscode/getProjectSetupInfo`, `execute/runInTerminal`, `execute/runTask`, `execute/runTests`, `execute/getTerminalOutput`, `read/terminalSelection`, `web/fetch`, `read/problems`, plus MCP `<server>/*`.
+
+## OpenCode
+
+Docs: <https://opencode.ai/docs/agents/>
+
+- **Keys**: `description` *(req)*, `mode` (`primary` | `subagent` | `all`), `model` (`provider/model-id`), `temperature` (float), **singular `permission`** mapping (replaces legacy `tools`), `steps` (int loop cap), `hidden` (bool), `color`.
+- **`permission` syntax** (never plural `permissions`):
+  ```yaml
+  permission:
+    read: allow
+    edit: deny
+    websearch: allow
+    bash:
+      "git status": allow
+      "git diff*": allow
+      "*": ask
+  ```
+
+## OpenAI Codex / ChatGPT
+
+Docs: <https://learn.chatgpt.com/docs/agent-configuration/subagents>
+
+- **Markdown**: `.codex/agents/<name>.md` (`name`, `description`, `model`, `tools`, `temperature`).
+- **TOML**: `.codex/config.toml` `[agents.<name>]` with `description`, `model`, `tools`, `temperature`.
+- **Routing**: reference specialized agents from root `AGENTS.md`.
+
+## Cursor
+
+Docs: <https://cursor.com/docs/agent-customization>
+
+- **Keys**: `name`, `description` *(req)*, `model`, `tools`, `paths` (glob list).
+
+## Nous Hermes Agent
+
+Docs: <https://hermes-agent.nousresearch.com/docs/developer-guide/creating-agents>
+
+- **Pure YAML** (`.hermes/agents/<name>.yaml`, no `---` markdown wrapper): `name`, `version`, `description`, `model.{provider, model_id, temperature}`, `tools.{allowed, denied}`, `system_prompt` (block scalar).
+
+## General Structural Rules
+
+- **Author platform frontmatter independently**: Do not copy keys verbatim across harnesses (for example, OpenCode uses singular `permission`, Antigravity documents a fixed 14-key schema and ignores unknown keys — stick to documented keys for forward compatibility — and Hermes uses pure YAML).
+- **Minimal delegation `description`**: Keep `description` concise and specific so the router delegates accurately without inflating metadata context.
+- **Least-privilege config**: Restrict `tools`, `permission`, or `disallowedTools` to what the subagent needs, choose the lightest appropriate `model` tier, and set turn/workspace caps (`maxTurns`, `steps`, `workspace`/`isolation`) where the harness supports them.

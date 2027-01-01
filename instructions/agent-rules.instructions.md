@@ -8,7 +8,7 @@ globs: "**/instructions/*.md, **/*.instructions.md, **/.agents/rules/*.md, **/.c
 
 # Agent Rules Authoring Instructions
 
-Follow these requirements whenever creating, updating, or reviewing a **modular/scoped rules file** (`rules/*`, `*.instructions.md`, `*.mdc`). For global or directory/root memory files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`), use [`agent-global-rules.instructions.md`](agent-global-rules.instructions.md) instead. For full platform schemas and templates, consult [`skills/agent-rules/references/rules.md`](../skills/agent-rules/references/rules.md).
+Follow these requirements whenever creating, updating, or reviewing a **modular/scoped rules file** (`rules/*`, `*.instructions.md`, `*.mdc`). For global or directory/root memory files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/copilot-instructions.md`), use [`agent-global-rules.instructions.md`](agent-global-rules.instructions.md) instead. For full platform schemas and budgets, consult [`skills/agent-rules/SKILL.md`](../skills/agent-rules/SKILL.md); for prompt body skeletons, see [`skills/agent-prompts/references/memory-and-rules.md`](../skills/agent-prompts/references/memory-and-rules.md).
 
 ## 1. Choose the Right Artifact First
 
@@ -86,7 +86,3 @@ Before finishing any rule file edit:
 - [ ] Directives are concrete, verifiable, and free of vague filler or pasted boilerplate.
 - [ ] No hardcoded secrets, tokens, or unapproved destructive command defaults.
 - [ ] Within the target platform's character/line budget.
-- [ ] Validate with:
-  ```bash
-  python3 skills/agent-rules/scripts/validate_rules.py <path-to-rule-or-dir>
-  ```

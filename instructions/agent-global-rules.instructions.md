@@ -62,4 +62,3 @@ Before finishing any global/root memory file edit:
 - [ ] No duplication of parent-level rules or linked docs.
 - [ ] Directives are concrete, verifiable, and free of secrets.
 - [ ] Within the platform's byte/line budget.
-- [ ] Run `python3 skills/agent-rules/scripts/validate_rules.py <path-to-file>` where supported.
