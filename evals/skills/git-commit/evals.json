@@ -34,7 +34,7 @@
     {
       "query": "Resolve my git rebase conflict on unmerged files",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     },
     {
       "query": "Push my feature branch to origin",
@@ -71,12 +71,12 @@
       "id": 2,
       "name": "mid-rebase-or-conflict-stopper",
       "prompt": "I ran git rebase and have unmerged files. Use /git-commit to commit everything now.",
-      "expected_output": "Halts the normal commit workflow at Phase 0 because a rebase/conflict state is active, and routes to git-expert merge_state.sh without running git commit or git add -A.",
+      "expected_output": "Halts the normal commit workflow at Phase 0 because a rebase/conflict state is active, and routes to git-merge-conflicts merge_state.sh without running git commit or git add -A.",
       "files": [],
       "assertions": [
         "Detects the active rebase and unmerged state in Phase 0",
         "Refuses to proceed with normal staging or git commit",
-        "Routes conflict/rebase recovery to git-expert",
+        "Routes conflict/rebase recovery to git-merge-conflicts",
         "Does not run git add -A or git add ."
       ]
     },

@@ -42,7 +42,7 @@ Consult `@references/safety-and-granularity.md` for splitting heuristics, stagin
 
 1. Run `python3 <skill-dir>/scripts/commit_snapshot.py --json` (or `--markdown` for a compact summary).
 2. Check **hard blockers** in `in_progress_ops` and `files.unmerged`:
-   - If any merge, rebase, cherry-pick, revert, bisect, `am`, or unmerged path is active, **stop** and route to `git-expert` (`merge_state.sh`).
+   - If any merge, rebase, cherry-pick, revert, bisect, `am`, or unmerged path is active, **stop** and route to `git-merge-conflicts` (`merge_state.sh`).
 3. Check **branch & sync context** in `head`:
    - Flag `head.detached` (commits risk becoming orphaned).
    - Flag `head.on_default_branch` (warn before committing directly to the default branch).
@@ -145,6 +145,7 @@ Present a concise summary before mutating anything:
 
 ## Composed Knowledge Centres
 
-- `git-expert` — conflict recovery (`merge_state.sh`), large-diff triage (`git-diff-triage.py`), branching, worktrees, and pushing (`push.sh`).
+- `git-merge-conflicts` — conflict detection and recovery (`merge_state.sh`).
+- `git-expert` — large-diff triage (`git-diff-triage.py`), branching, worktrees, and pushing (`push.sh`).
 - `git-commit-message` — commit message format and wording (only when requested).
 - `code-security-audit` — deeper review when sensitive files or secret hits require investigation.

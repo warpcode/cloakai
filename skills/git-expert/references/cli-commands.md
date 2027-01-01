@@ -168,9 +168,9 @@ reset is irreversible — the reflog outlives it.
 
 ### Merge Conflicts
 
-Detailed conflict resolution (markers, strategies, abort options) lives in
-`@references/merge-conflicts.md`. For one-shot detection of in-progress state and conflict triage,
-use `@scripts/merge_state.sh`. Brief: `git status` shows unmerged paths; accept
+Detailed conflict resolution (markers, strategies, abort options) lives in the
+`git-merge-conflicts` skill. For one-shot detection of in-progress state and conflict triage,
+use `git-merge-conflicts` (`scripts/merge_state.sh`). Brief: `git status` shows unmerged paths; accept
 ours/theirs via `git checkout --ours/--theirs <file> && git add <file>`; abort
 with `git merge --abort` (merge) or `git rebase --abort` (rebase).
 

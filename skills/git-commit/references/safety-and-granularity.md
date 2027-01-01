@@ -10,7 +10,7 @@ Do not run a normal commit when any of the following is active:
 
 | State | Risk | Action |
 |---|---|---|
-| Merge / rebase / cherry-pick / revert / bisect / `am` in progress | Creating a normal commit or staging blindly breaks the operation | Stop and route to `git-expert` (`merge_state.sh`) |
+| Merge / rebase / cherry-pick / revert / bisect / `am` in progress | Creating a normal commit or staging blindly breaks the operation | Stop and route to `git-merge-conflicts` (`merge_state.sh`) |
 | Unmerged / conflict paths (`UU`, `AA`, `DD`, `AU`, `UA`, `DU`, `UD`) | Commits unresolved conflict markers into history | Stop and resolve conflicts first |
 | Detached HEAD | Commit is not attached to any branch and is easy to lose | Confirm intentional detached commit or create/switch branch first |
 | Directly on default branch (`main` / `master`) | Bypasses PR/review workflow if branch protection or feature-branch flow is expected | Warn and confirm before committing directly |

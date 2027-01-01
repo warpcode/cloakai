@@ -61,15 +61,15 @@ print_recovery() {
       echo "- Abort: \`git merge --abort\`"
       ;;
     rebase)
-      echo "- Resolve: \`git add <file>\` then \`git rebase --continue\`"
+      echo "- Resolve: \`git add <file>\` then \`GIT_EDITOR=true git rebase --continue\`"
       echo "- Abort: \`git rebase --abort\`"
       ;;
     cherry-pick)
-      echo "- Resolve: \`git add <file>\` then \`git cherry-pick --continue\`"
+      echo "- Resolve: \`git add <file>\` then \`GIT_EDITOR=true git cherry-pick --continue\`"
       echo "- Abort: \`git cherry-pick --abort\`"
       ;;
     revert)
-      echo "- Resolve: \`git add <file>\` then \`git revert --continue\`"
+      echo "- Resolve: \`git add <file>\` then \`GIT_EDITOR=true git revert --continue\`"
       echo "- Abort: \`git revert --abort\`"
       ;;
     bisect)
