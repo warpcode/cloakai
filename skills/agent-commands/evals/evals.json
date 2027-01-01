@@ -4,7 +4,7 @@
     {"query": "Create a /review slash command that injects the git diff", "should_trigger": true},
     {"query": "Validate my .prompt.md placeholders and shell pre-exec safety", "should_trigger": true},
     {"query": "Port this Claude Code command to a Gemini CLI command", "should_trigger": true},
-    {"query": "Write a sequential workflow command with human approval checkpoints", "should_trigger": true},
+    {"query": "What frontmatter keys and variables does a VS Code .prompt.md command file support?", "should_trigger": true},
     {"query": "How do I pass arguments to a Copilot prompt file?", "should_trigger": true},
     {"query": "Create a subagent persona for code review", "should_trigger": false, "expected_skill": "agent-subagents"},
     {"query": "Add a Stop hook that runs tests", "should_trigger": false, "expected_skill": "agent-hooks"},
@@ -17,12 +17,12 @@
       "id": 1,
       "name": "create-parameterized-command",
       "prompt": "Create a /refactor command taking a file path and a goal.",
-      "expected_output": "A thin command using placeholders that routes to an agent or skill, validated with validate_commands.py.",
+      "expected_output": "A command file using the target platform's path, extension, frontmatter, and argument placeholder syntax.",
       "files": [],
       "assertions": [
+        "Uses the target platform's path, extension, and frontmatter",
         "Uses the platform's argument placeholder syntax",
-        "Keeps the command thin without embedding long SOPs",
-        "Runs scripts/validate_commands.py"
+        "Uses a lowercase hyphenated filename matching platform conventions"
       ]
     },
     {
@@ -39,12 +39,12 @@
     {
       "id": 3,
       "name": "command-vs-skill",
-      "prompt": "Should a 40-step deployment runbook be a slash command?",
-      "expected_output": "Recommends a thin command routing to a skill or agent holding the runbook.",
+      "prompt": "Should a reusable multi-file deployment package with scripts and evals be a slash command or a skill?",
+      "expected_output": "Recommends a skill package for reusable multi-file resources, scripts, and evals, optionally fronted by a /name command entrypoint.",
       "files": [],
       "assertions": [
         "Cites the artifact decision matrix",
-        "Keeps the command as a thin entrypoint"
+        "Distinguishes explicit /name command entrypoints from multi-file skill packages with references/scripts/evals"
       ]
     }
   ]
