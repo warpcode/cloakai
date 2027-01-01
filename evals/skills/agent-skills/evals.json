@@ -10,7 +10,7 @@
     {"query": "Write a subagent persona for a read-only security reviewer", "should_trigger": false, "expected_skill": "agent-subagents"},
     {"query": "Add a path-scoped .instructions.md rule for test files", "should_trigger": false, "expected_skill": "agent-rules"},
     {"query": "Review this past conversation transcript and tell me why the agent took 40 tool calls", "should_trigger": false, "expected_skill": "ai-conversation-review"},
-    {"query": "Rebase my stacked PR branch onto the updated parent branch", "should_trigger": false, "expected_skill": "git-expert"}
+    {"query": "Rebase my stacked PR branch onto the updated parent branch", "should_trigger": false, "expected_skill": "git-branch-strategies"}
   ],
   "evals": [
     {

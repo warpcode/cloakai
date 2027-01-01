@@ -1,8 +1,32 @@
-# Worktrees & Workspace Isolation
+---
+name: git-worktrees
+description: >
+  Use when creating, inspecting, validating in, or cleaning up isolated Git
+  worktrees and workspace isolation.
+user-invocable: false
+disable-slash-command: true
+---
 
-Reference for detecting existing workspace isolation, selecting native worktree tools vs. manual git worktrees, verifying `.gitignore` safety, and managing worktrees via bundled scripts.
+# Git Worktrees & Workspace Isolation
 
-**Core principle:** Detect existing isolation first. Prefer native harness worktree tools when available; fall back to manual git worktrees only when no native tool exists.
+Guide for detecting existing workspace isolation, selecting native worktree tools vs. manual Git worktrees, verifying `.gitignore` safety, and managing worktrees via bundled scripts.
+
+> **Core principle:** Detect existing isolation first. Prefer native harness worktree tools when available; fall back to manual Git worktrees only when no native tool exists.
+
+## When to Use
+
+- Use when creating an isolated worktree or branch workspace for a task.
+- Use when inspecting, pruning, or removing existing worktrees.
+- Use when running builds or tests inside an isolated worktree.
+- Use when verifying `.gitignore` safety for project-local worktree directories.
+- Do NOT use for branch topology, parent selection, or naming — route to `git-branch-strategies`.
+- Do NOT use for syncing or merging a PR branch — route to `git-merge-strategies`.
+- Do NOT use for generic Git CLI syntax or recovery recipes — route to `git-cli`.
+
+## Prerequisites
+
+- `git` CLI available in a repository with at least one commit.
+- A native harness worktree tool when available (preferred over raw `git worktree add`).
 
 ## Isolation Detection & Submodule Guard
 
@@ -14,7 +38,7 @@ GIT_COMMON=$(cd "$(git rev-parse --git-common-dir)" 2>/dev/null && pwd -P)
 BRANCH=$(git branch --show-current)
 ```
 
-**Submodule guard:** `GIT_DIR != GIT_COMMON` is also true inside git submodules. Verify you are not in a submodule before concluding you are in a worktree:
+**Submodule guard:** `GIT_DIR != GIT_COMMON` is also true inside Git submodules. Verify you are not in a submodule before concluding you are in a worktree:
 
 ```bash
 # Non-empty output means you are in a submodule, not a linked worktree
@@ -59,16 +83,14 @@ If `git worktree add` fails with a sandbox permission error, report the block an
 
 ## Bundled Scripts
 
-Run bundled helper scripts relative to the `git-expert` skill directory (`<skill-dir>/scripts/...`):
+Run bundled helper scripts relative to this skill's directory (`<skill-dir>/scripts/...`):
 
 | Script | Purpose | Invocation |
 |---|---|---|
 | `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees | `bash <skill-dir>/scripts/worktrees.sh [-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--remove <path>] [--raw]` |
 | `@scripts/wt_test.sh` | Run a command or test suite inside a worktree with execution summary | `bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>` |
 
-For merging a base ref into a PR branch inside an isolated worktree, use the
-`git-merge-strategies` skill (`scripts/pr_sync.sh`), which delegates to these
-worktree helpers.
+For merging a base ref into a PR branch inside an isolated worktree, use the `git-merge-strategies` skill (`scripts/pr_sync.sh`), which delegates to these worktree helpers (override the helper location with `GIT_WORKTREES_SCRIPTS` only if needed).
 
 ### Common Invocations
 
@@ -100,8 +122,15 @@ bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 | `.worktrees/` and `worktrees/` both exist | `.worktrees/` wins |
 | Directory not ignored | Add to `.gitignore` and commit before creating worktree |
 | Permission error on create | Report sandbox block; retry outside sandbox only when authorized |
+| Dirty worktree removal | Refuse unless cleanup is explicitly forced and approved |
 
-## Common Rationalizations
+## Safety
+
+- Confirm with the user before removing a linked worktree, pruning stale worktree metadata, or forcing removal of a dirty worktree.
+- Never create nested worktrees when already inside a linked worktree.
+- Verify the project-local worktree directory is ignored before creating a worktree.
+
+## Gotchas
 
 | Excuse | Reality |
 |---|---|
@@ -110,3 +139,17 @@ bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>
 | "The worktree directory is surely ignored already" | Always verify with `git check-ignore`; an unignored worktree commits the whole checkout. |
 | "Any directory name works" | Explicit instructions beat project-local `.worktrees/`, which beats `worktrees/`. |
 | "The workspace is fresh — baseline tests can wait" | A dirty baseline makes later failures ambiguous; verify baseline health early. |
+
+## Exit Checklist
+
+- [ ] Confirmed whether the current checkout is already an isolated worktree (and not a submodule).
+- [ ] Used a native worktree tool when available; otherwise followed directory priority and `.gitignore` gate.
+- [ ] Worktree directory is ignored before creation.
+- [ ] User approved any removal, prune, or forced cleanup.
+- [ ] Any tests or builds ran inside the isolated worktree.
+
+## Maintenance Guide
+
+- Update this skill if `scripts/worktrees.sh` or `scripts/wt_test.sh` change flags, defaults, or output format, or when harness-native worktree tooling changes.
+- Keep `git-merge-strategies` (`pr_sync.sh`) and `git-expert` routing aligned with this skill without duplicating worktree procedures.
+- Re-validate `evals/skills/git-worktrees/evals.json` with `python3 scripts/evals.py --mode schema evals/skills/git-worktrees/evals.json` after editing the description or workflow steps.

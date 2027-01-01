@@ -59,7 +59,7 @@
     {
       "query": "Resolve a merge conflict and rebase a branch",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     }
   ],
   "evals": [

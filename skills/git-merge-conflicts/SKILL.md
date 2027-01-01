@@ -18,7 +18,7 @@ Guide for detecting, resolving, aborting, and recovering from Git conflicts duri
 - Use when a repository is in a `MERGING`, `REBASING`, `CHERRY-PICKING`, or `REVERTING` state.
 - Use when files contain conflict markers (`<<<<<<<`, `=======`, `>>>>>>>`) or `git status` reports unmerged paths.
 - Use when choosing between accepting ours/theirs, manually combining changes, aborting, or recovering a pre-conflict state via reflog.
-- Do NOT use for general Git operations (branching, worktrees, pushing, merge strategy selection) — route to `git-expert`.
+- Do NOT use for general Git operations (branching, worktrees, pushing, merge strategy selection) — route to `git-expert` and its specialized Git skills.
 - Do NOT use for formatting Conventional Commit messages — route to `git-commit-message`.
 
 ## Prerequisites

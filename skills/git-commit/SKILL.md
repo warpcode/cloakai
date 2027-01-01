@@ -61,7 +61,7 @@ Consult `@references/safety-and-granularity.md` for splitting heuristics, stagin
 2. Inspect changed paths and scope before deciding inclusion:
    - Check `--stat` / `--name-only` first and **skip** reading or running `git diff` on any file listed in `sensitive_files` or suspected to hold credentials.
    - Use targeted `git diff --cached -- <path>` and `git diff -- <path>` for small non-sensitive text changes.
-   - For large diffs, use `git-expert` `git-diff-triage.py` or `--stat` before reading hunks.
+   - For large diffs, use `git-cli` `git-diff-triage.py` or `--stat` before reading hunks.
    - For untracked text files, inspect selectively (never dump large binaries or suspected secrets).
 3. Classify every changed or untracked path as:
    - **Include** — belongs directly to the intended change.
@@ -139,13 +139,16 @@ Present a concise summary before mutating anything:
    - Stage only the approved paths/hunks and commit with the user-approved message (never add AI co-author trailers unless explicitly requested).
    - If a hook fails or modifies files, do **not** bypass with `--no-verify`; report the failure, inspect changes, and re-verify before retrying.
 2. Run `python3 <skill-dir>/scripts/commit_snapshot.py --json` (and `git show --stat HEAD` if helpful) to confirm the commit landed on the expected branch with the expected files and remaining tree state.
-3. Do **not** push automatically; route pushing to `git-expert` (`push.sh`) with separate approval.
+3. Do **not** push automatically; route pushing to `git-cli` (`push.sh`) with separate approval.
 
 **Exit Gate**: Commit confirmed on the expected branch with expected files, and remaining working-tree state reported.
 
 ## Composed Knowledge Centres
 
 - `git-merge-conflicts` — conflict detection and recovery (`merge_state.sh`).
-- `git-expert` — large-diff triage (`git-diff-triage.py`), branching, worktrees, and pushing (`push.sh`).
+- `git-cli` — large-diff triage (`git-diff-triage.py`), CLI status/history, and pushing (`push.sh`).
+- `git-branch-strategies` — branching, parent selection, and branch cleanup.
+- `git-worktrees` — worktree isolation and tests inside worktrees.
+- `git-expert` — routing hub for local Git operations and shared safety rules.
 - `git-commit-message` — commit message format and wording (only when requested).
 - `code-security-audit` — deeper review when sensitive files or secret hits require investigation.

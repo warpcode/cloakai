@@ -59,7 +59,7 @@
     {
       "query": "Resolve merge conflicts and rebase my stacked feature branch onto origin/main",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-conflicts"
     }
   ],
   "evals": [

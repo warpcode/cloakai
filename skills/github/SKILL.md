@@ -92,7 +92,7 @@ Run scripts with `--help` without reading source code. PR/review scripts standar
 2. **Draft First**: Always create pull requests as `--draft` unless explicitly instructed otherwise.
 3. **Always Use `--body-file`**: Write PR/issue bodies using file-writing tools and pass `--body-file`; never pass inline `--body` strings or shell heredocs.
 4. **Confirm Before Mutating**: Present full proposed PR/issue/review/merge content and obtain explicit user approval before mutating GitHub state.
-5. **Pre-PR Checks**: Verify an open PR does not already exist for the branch and run `git-expert/scripts/branch_base_check.sh` before `gh pr create`.
+5. **Pre-PR Checks**: Verify an open PR does not already exist for the branch and run `git-branch-strategies/scripts/branch_base_check.sh` before `gh pr create`.
 6. **Repo Routing**: Never assume `warpcode/dotfiles` from a bare issue or PR number; confirm `<owner>/<repo>` explicitly.
 7. **No N+1 Inspection Loops**: Never loop `gh pr view` in shell; use `scripts/pr_state_rollup.py` or bulk `gh pr list`.
 8. **Ephemeral Scratch Paths**: Never create `./scratch/` inside the repo working tree; save diffs and payloads to `/tmp/` or the conversation scratch directory.

@@ -136,7 +136,13 @@ main() {
 
   local script_dir diff_triage_script
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  diff_triage_script="${script_dir}/git-diff-triage.py"
+  if [[ -n "${GIT_CLI_SCRIPTS:-}" ]]; then
+    diff_triage_script="${GIT_CLI_SCRIPTS}/git-diff-triage.py"
+  elif [[ -f "${script_dir}/git-diff-triage.py" ]]; then
+    diff_triage_script="${script_dir}/git-diff-triage.py"
+  else
+    diff_triage_script="${script_dir}/../../git-cli/scripts/git-diff-triage.py"
+  fi
 
   # Raw mode output
   if [[ "${raw_mode}" == "yes" ]]; then

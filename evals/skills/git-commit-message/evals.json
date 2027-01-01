@@ -29,7 +29,7 @@
     {
       "query": "Push this branch",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-cli"
     },
     {
       "query": "Create a GitHub pull request",

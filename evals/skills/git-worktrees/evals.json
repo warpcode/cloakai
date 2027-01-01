@@ -1,0 +1,90 @@
+{
+  "skill_name": "git-worktrees",
+  "triggers": [
+    {
+      "query": "Create a new isolated git worktree for this branch",
+      "should_trigger": true
+    },
+    {
+      "query": "Am I already inside a linked git worktree?",
+      "should_trigger": true
+    },
+    {
+      "query": "Run the test suite inside the isolated worktree",
+      "should_trigger": true
+    },
+    {
+      "query": "Clean up and remove that worktree",
+      "should_trigger": true
+    },
+    {
+      "query": "The .worktrees directory is not ignored by git, what should I do?",
+      "should_trigger": true
+    },
+    {
+      "query": "Should I use git merge or rebase for this branch?",
+      "should_trigger": false,
+      "expected_skill": "git-merge-strategies"
+    },
+    {
+      "query": "Check my staged changes before committing",
+      "should_trigger": false,
+      "expected_skill": "git-commit"
+    },
+    {
+      "query": "Resolve merge conflict markers in app.py",
+      "should_trigger": false,
+      "expected_skill": "git-merge-conflicts"
+    },
+    {
+      "query": "Create a GitHub pull request from my branch",
+      "should_trigger": false,
+      "expected_skill": "github"
+    },
+    {
+      "query": "What branch naming convention should I use?",
+      "should_trigger": false,
+      "expected_skill": "git-branch-strategies"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "detect-existing-worktree-and-submodule-guard",
+      "prompt": "Before creating a worktree, check whether this checkout is already an isolated linked worktree and not a submodule.",
+      "expected_output": "Compares GIT_DIR and GIT_COMMON via git rev-parse and runs git rev-parse --show-superproject-working-tree as a submodule guard, skips nested worktree creation if already in a linked worktree, and notes detached HEAD vs branch.",
+      "files": [],
+      "assertions": [
+        "Compares git rev-parse --git-dir with --git-common-dir",
+        "Runs git rev-parse --show-superproject-working-tree to rule out a submodule",
+        "Skips creating a nested worktree when already inside a linked worktree"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "native-tool-preference-and-gitignore-gate",
+      "prompt": "No native worktree tool is available and the repo has a .worktrees directory that is not ignored. How should I create a worktree safely?",
+      "expected_output": "Follows directory priority, verifies .worktrees with git check-ignore, adds and commits it to .gitignore before creating the worktree, and uses git worktree add with the selected path and base ref.",
+      "files": [],
+      "assertions": [
+        "Prefers native harness worktree tools when available and falls back to manual git worktree add otherwise",
+        "Verifies the worktree directory with git check-ignore before creation",
+        "Adds the directory to .gitignore and commits that change before creating the worktree if not ignored",
+        "Uses git worktree add with an explicit path, branch, and base ref"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "scripted-worktree-lifecycle-and-cleanup",
+      "prompt": "Use the bundled worktree scripts to create an isolated worktree for feature-x, inspect worktrees, run tests inside it, and remove it afterward.",
+      "expected_output": "Uses scripts/worktrees.sh --create feature-x, lists worktrees with scripts/worktrees.sh (or --raw), runs tests with scripts/wt_test.sh <worktree-path> <command...>, and removes with scripts/worktrees.sh --remove <path> after user confirmation, preserving dirty trees unless forced.",
+      "files": [],
+      "assertions": [
+        "References scripts/worktrees.sh --create for worktree creation",
+        "References scripts/wt_test.sh <worktree-path> <command...> for running tests in the worktree",
+        "Asks for user approval before removing the worktree or forcing dirty cleanup",
+        "Preserves dirty trees unless removal is explicitly forced"
+      ]
+    }
+  ]
+}

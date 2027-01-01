@@ -34,7 +34,7 @@
     {
       "query": "Create a new isolated git worktree for a feature branch",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-worktrees"
     },
     {
       "query": "Check my staged changes before committing",

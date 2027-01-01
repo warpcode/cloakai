@@ -6,7 +6,7 @@ It combines:
 
 - a local llama.cpp + LiteLLM model router,
 - a standalone Janas-LLM service for large MoE models,
-- 36 reusable Agent Skills,
+- 39 reusable Agent Skills,
 - path-scoped instructions,
 - maintenance and review agents,
 - repository-level evaluation data and an eval runner.
@@ -83,7 +83,7 @@ Examples include:
 
 - [agent-skills](skills/agent-skills/) for authoring skill packages,
 - [github](skills/github/) for GitHub pull requests and issue workflows,
-- [git-expert](skills/git-expert/) for local Git operations,
+- [git-expert](skills/git-expert/) for local Git operations routing, with [git-cli](skills/git-cli/), [git-branch-strategies](skills/git-branch-strategies/), and [git-worktrees](skills/git-worktrees/) for focused workflows,
 - [code-review](skills/code-review/) for local and PR code review,
 - [project-management](skills/project-management/) for specs and delivery plans,
 - [code-security-audit](skills/code-security-audit/) for security review.

@@ -1,0 +1,104 @@
+{
+  "skill_name": "git-branch-strategies",
+  "triggers": [
+    {
+      "query": "Which git branching strategy should I use for this multi-issue epic?",
+      "should_trigger": true
+    },
+    {
+      "query": "How should I name this feature branch and what parent branch should it come from?",
+      "should_trigger": true
+    },
+    {
+      "query": "Check whether my stacked issue branch descends from the epic branch",
+      "should_trigger": true
+    },
+    {
+      "query": "Which remote branches are obsolete and safe to delete?",
+      "should_trigger": true
+    },
+    {
+      "query": "How do I propagate upstream epic changes down stacked dependency branches?",
+      "should_trigger": true
+    },
+    {
+      "query": "Fix my git merge conflict with unmerged paths in app.py",
+      "should_trigger": false,
+      "expected_skill": "git-merge-conflicts"
+    },
+    {
+      "query": "Should I squash merge or create an explicit merge commit for this release?",
+      "should_trigger": false,
+      "expected_skill": "git-merge-strategies"
+    },
+    {
+      "query": "Create a new isolated git worktree for a feature branch",
+      "should_trigger": false,
+      "expected_skill": "git-worktrees"
+    },
+    {
+      "query": "Format a Conventional Commit message for this change",
+      "should_trigger": false,
+      "expected_skill": "git-commit-message"
+    },
+    {
+      "query": "Recover my lost commit using git reflog",
+      "should_trigger": false,
+      "expected_skill": "git-cli"
+    }
+  ],
+  "evals": [
+    {
+      "id": 1,
+      "name": "epic-tree-parent-selection",
+      "prompt": "We have an epic branch and two issue branches, one independent and one blocked on another issue. Which parent base branch should each use, and how do we verify it before opening PRs?",
+      "expected_output": "Selects epic-tree/dependency-stacked branching, assigns epic to the default branch, independent issue branches to the epic branch, and dependent issue branches to the upstream dependency branch, and recommends branch_base_check.sh before PR creation.",
+      "files": [],
+      "assertions": [
+        "Selects epic-tree/dependency-stacked branching for the multi-issue epic",
+        "Cuts the epic from the repository default branch rather than hard-coding main or master",
+        "Parents independent issue branches on the epic branch and dependent issue branches on the upstream dependency branch",
+        "Runs or recommends scripts/branch_base_check.sh --base <parent-ref> --head <branch> before opening a PR",
+        "Retargets PR bases explicitly to the actual parent branch"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "branch-naming-rules",
+      "prompt": "What should I name a fix branch for ticket TIC-4567 and a stacked sub-issue branch for issue 402?",
+      "expected_output": "Uses the naming patterns fix/<ticket>-<slug> and issue/<id>-<slug>, with hyphens, no spaces or extra slashes in the slug, includes ticket/issue IDs, and names branches after the work rather than a person.",
+      "files": [],
+      "assertions": [
+        "Uses fix/tic-4567-<slug> or fix/<ticket>-<slug> pattern for the fix branch",
+        "Uses issue/402-<slug> pattern for the sub-issue branch",
+        "Includes ticket or issue IDs and uses hyphens without spaces or extra slashes in the slug",
+        "Names branches after the work rather than a person"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "stacked-squash-rebase-recovery",
+      "prompt": "An intermediate branch in my stacked chain was squash-merged into its parent, and now rebasing the child branch onto the parent shows duplicate-commit conflicts. What went wrong and how should I recover?",
+      "expected_output": "Explains that squash merging rewrites upstream commits into a new SHA so plain rebase replays landed commits as conflicts, recommends git rebase --onto <new-parent> <old-parent-tip> <child>, and notes merge commits preserve shared SHAs for intermediate stacked branches.",
+      "files": [],
+      "assertions": [
+        "Explains squash merge creates a new SHA and causes stale upstream commits to conflict on a plain rebase",
+        "Recommends git rebase --onto <new-parent> <old-parent-tip> <child> for recovery",
+        "Prefers merge commits or fast-forward merges for intermediate stacked branches and reserves squash for final landing"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "blob-comparison-branch-audit",
+      "prompt": "Some remote branches were squash-merged. How do I classify which branches are safe to delete without trusting --is-ancestor or git cherry?",
+      "expected_output": "Uses scripts/audit_repo_branches.py with blob comparison against the base branch, avoids git branch --is-ancestor and git cherry for squash-merged work, never auto-deletes REVIEW_STALE branches, and asks for confirmation before deletion.",
+      "files": [],
+      "assertions": [
+        "References the bundled scripts/audit_repo_branches.py script",
+        "Explains blob-hash comparison against base is needed because --is-ancestor and git cherry misreport squash-merged branches as unmerged",
+        "States REVIEW_STALE branches must never be auto-deleted",
+        "Asks for user approval before running destructive branch deletion commands"
+      ]
+    }
+  ]
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit and integration tests for worktrees.sh in git-expert skill."""
+"""Unit and integration tests for worktrees.sh in git-worktrees skill."""
 
 import os
 import shutil

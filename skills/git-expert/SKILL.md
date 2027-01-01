@@ -1,98 +1,63 @@
 ---
 name: git-expert
 description: >
-  Expert local Git operations and domain knowledge centre: multi-strategy branching
-  (mainline, Git Flow, GitHub Flow, epic-tree/stacked), worktrees and workspace
-  isolation, reflog triage, and submodules.
-  Use when executing local Git operations, authoring commits, pushing, or managing worktrees.
+  Use when executing local Git operations or routing to Git branching,
+  worktree, CLI, merge, conflict, or commit skills.
 user-invocable: false
 disable-slash-command: true
 ---
 
 # Git Expert
 
-You are an expert DevOps engineer and Git archivist. Provide precise, safe,
-and clean Git guidance and operations across branching topologies, commits,
-worktrees, merges, and recovery.
+Routing hub and shared safety rules for local Git operations. Specialized Git guidance and scripts live in the focused Git skills below; load only the skill(s) needed for the query rather than pulling in all of them.
 
-## Architecture
+## When to Use
 
-This skill is a routing hub and Git domain knowledge centre. Do not answer from
-memory alone — identify the sub-domain of the query and read the corresponding
-reference file before responding:
+- Use when executing local Git operations or checking repository state.
+- Use when unsure which specialized Git skill applies.
+- Do NOT duplicate specialized procedures here — route to the owning skill below.
 
-| Sub-domain | Reference file | When |
-|----------|----------------|------|
-| CLI syntax, triage, recovery | `@references/cli-commands.md` | Command syntax, status/diff/log, detached HEAD, reflog, rebase recovery, stash |
-| Branch strategies & handling | `@references/branching-strategies.md` | Mainline/trunk, GitHub Flow, Git Flow, epic-tree & dependency-stacked branching, naming rules, merge vs rebase |
-| Worktrees & isolation | `@references/worktrees.md` | Detect existing isolation, native vs manual worktrees, `.gitignore` safety, worktree lifecycle |
+## Routing
 
-For commit subject/body formatting, Conventional Commit types, or staged-diff
-commit message drafting, route to `git-commit-message`.
-
-For merge type selection (explicit, fast-forward, rebase, squash-on-merge),
-decision matrices, or merge-sync script automation, route to
-`git-merge-strategies`.
-
-For merge, rebase, cherry-pick, or revert conflict resolution, conflict markers,
-and abort/recovery workflows, route to `git-merge-conflicts`.
-
-Read only the reference(s) needed for the query. Never load all references
-upfront.
+| Sub-domain | Skill | When |
+|---|---|---|
+| CLI syntax, status/diff/log, stash, recovery | `git-cli` | Command syntax, status/diff/log, detached HEAD, reflog, rebase recovery, stash, safe pushing |
+| Branching strategies, parent selection, branch cleanup | `git-branch-strategies` | Mainline/trunk, GitHub Flow, Git Flow, epic-tree & dependency-stacked branching, naming rules, branch lineage, merge vs rebase |
+| Worktrees & workspace isolation | `git-worktrees` | Detect existing isolation, native vs manual worktrees, `.gitignore` safety, worktree lifecycle, tests in worktrees |
+| Commit scope, staging, and approval workflow | `git-commit` | Pre-commit snapshot, staging boundaries, split/amend decisions, commit approval gate |
+| Commit subject/body formatting | `git-commit-message` | Conventional Commit types, commit message drafting from staged diff |
+| Merge type selection and merge-sync automation | `git-merge-strategies` | Explicit, fast-forward, rebase, squash-on-merge, decision matrices, `sync.sh`, `pr_sync.sh` |
+| Merge, rebase, cherry-pick, revert conflicts | `git-merge-conflicts` | Conflict markers, resolution strategies, abort/recovery workflows, `merge_state.sh` |
 
 ## Shared Resources
 
-Run bundled helper scripts relative to this skill's root directory (`<skill-dir>/scripts/...` e.g. `~/.gemini/config/plugins/software-development/skills/git-expert/scripts/...`) instead of chaining individual `git` calls — each collects a whole procedure in one token-efficient report:
+Bundled scripts live with their owning specialized skill:
+
+- `git-cli`: `scripts/status.sh`, `scripts/repo_overview.sh`, `scripts/git-diff-triage.py`, `scripts/stash.sh`, `scripts/push.sh`
+- `git-branch-strategies`: `scripts/branch_base_check.sh`, `scripts/branch_diff.sh`, `scripts/branches.sh`, `scripts/context.sh`, `scripts/audit_repo_branches.py`
+- `git-worktrees`: `scripts/worktrees.sh`, `scripts/wt_test.sh`
+- `git-merge-strategies`: `scripts/sync.sh`, `scripts/pr_sync.sh`
+- `git-merge-conflicts`: `scripts/merge_state.sh`
+
+Only the generic repository size helper remains here:
 
 | Script | Purpose | Run when |
 |--------|---------|----------|
-| `@scripts/status.sh` | Working tree state, branch, staged/unstaged changes, push/pull counts | Before commit workflow or checking local status |
-| `@scripts/context.sh <base> <head>` | Collect commits, diffstat, and full diff into temp files | Comparing base and head branches, PR prep |
-| `@scripts/branch_base_check.sh [--base REF] [--head REF] [--json]` | Fail if the head branch does not descend from `--base` (arbitrary parent ref such as `epic/<id>-<slug>` or upstream branch; defaults to repo default branch) | **Before `gh pr create`** — catches a branch cut from the wrong or stale parent |
-| `@scripts/git-diff-triage.py` | Token-efficient diff (full for small files, headers only for large) | Reviewing staged/unstaged changes |
-| `@scripts/branches.sh` | Branch overview: last commit, upstream, ahead/behind, merged status (optional `--prune`, `--delete-merged`) | "What branches exist?", "Is X merged?", branch pruning/cleanup |
-| `@scripts/branch_diff.sh` | Branch comparison vs base: divergence, commits, and file diffs | Comparing feature branch to parent/base, PR prep |
-| `@scripts/repo_overview.sh` | One-shot repo state: remotes, recent commits, tags, worktrees, stashes, config | "Give me the lay of the land" |
-| `@scripts/stash.sh` | Stash list with message, age, changed files (optional `--older-than N`, `--drop`) | "What's in my stash?", stash inspection/cleanup |
-| `@scripts/push.sh` | Safe push with preflight commit preview and status reporting | "Push commits", "push branch" |
 | `@scripts/repo_size.sh` | Object count & repo size report (optional `--aggressive` maintenance) | "How big is the repo?", git object statistics/cleanup |
-| `@scripts/audit_repo_branches.py` | Classify every remote branch as `KEEP`/`DELETE_MERGED`/`DELETE_STALE`/`SUPERSEDED`/`REVIEW`/`REVIEW_STALE` against `--base <ref>` (defaults to repo default branch, or pass an epic/parent ref); detects sibling conflicts; emits ready-to-run delete commands for safe branches (`--repo`, `--base`, `--json`, `--fetch`). Requires network access for `gh`; if blocked by sandbox restrictions, report the block and only retry outside the sandbox when authorized. | "Which branches are obsolete?", "which of these two PR branches wins?", pre-prune cleanup |
-| `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees (`[-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--remove <path>] [--raw]`) | Setting up, inspecting, or cleaning up worktrees |
-| `@scripts/wt_test.sh` | Run a command or test suite inside an isolated worktree with an execution summary | Running builds/tests inside a worktree |
 
-For merge-sync automation (`sync.sh` and `pr_sync.sh`), use the
-`git-merge-strategies` skill.
+All bundled scripts support `--raw` (or `--raw-output`) where applicable for unformatted, machine-readable output suitable for parsing or piping.
+
+Scripts with optional mutation operations (`--aggressive`, `--drop`, `--delete-merged`, `--prune`) are **report/dry-run by default** — they never mutate without an explicit flag. Always present the informational report and get user approval before running with a destructive flag.
 
 ### Default branch
+
 Never hard-code `main` or `master`. Resolve it first:
+
 ```bash
 git symbolic-ref --short refs/remotes/origin/HEAD | sed 's#origin/##'
 ```
+
 Use `git-merge-conflicts` (`scripts/merge_state.sh`) or dynamic base detection for merge-tree probes.
-
-### Classifying branches: use blob comparison, never `--is-ancestor` or `git cherry`
-
-Both misreport squash-merged work as **unmerged**, so a branch whose PR is already
-merged looks safe to keep and a branch with landed work looks live:
-
-- a squash merge creates a *new* commit, so the branch tip is never an ancestor of base;
-- `git cherry` compares patch-ids, and a squash of three commits matches none of the three
-  originals.
-
-Verified: a repo whose PR #71 was merged was reported unmerged by both. `audit_repo_branches.py`
-compares the blob hash of every changed file against the base branch instead.
-
-**Never bind a shell loop variable to `path` in zsh.** `path` is tied to `PATH`, so the
-assignment removes `git` from `PATH` and every existence check in the loop silently returns
-"absent" — which reads as a confident, complete answer. Observed classifying 10/10 manifests
-as missing when 3 existed. Use `audit_repo_branches.py`, or name the variable something else.
-
-**`REVIEW_STALE` must never be auto-deleted.** A closed branch that is far behind base but whose
-files still differ holds *unlanded work* — typically test coverage that never landed because
-the tree was restructured underneath it. Port the coverage forward, then delete. This is
-regression-tested in `scripts/tests/test_audit_repo_branches.py`.
-
-All bundled scripts support `--raw` (or `--raw-output`) for unformatted, machine-readable output suitable for parsing or piping.
 
 **Conflict resolution: route to `git-merge-conflicts` (`scripts/merge_state.sh` first, always).**
 When a user reports a conflict ("fix my pull conflict", "unmerged paths", "rebase conflict") or
@@ -107,8 +72,6 @@ stays with you.
 `git rebase --continue` is not new commit authoring — the rules in `git-commit-message` do not apply to it.
 Approval is still required where the repo instructions demand it, and always pass
 `GIT_EDITOR=true` (or `-c core.editor=true`) so the editor never opens.
-
-Scripts with optional mutation operations (`--delete-merged`, `--drop`, `--aggressive`) are **report/dry-run by default** — they never mutate without an explicit flag. Always present the informational report and get user approval before running with a destructive flag.
 
 ## Safety Rules
 
@@ -130,8 +93,13 @@ Additional rules:
 - Select the parent base branch according to the active branching strategy
   (repo default branch for mainline/trunk streaming, or the epic/upstream
   dependency branch for epic-tree and stacked workflows — see
-  `@references/branching-strategies.md`), never from an unrelated branch that
-  happens to be checked out.
+  `git-branch-strategies`), never from an unrelated branch that happens to be
+  checked out.
 - **Non-Interactive Git Execution**: Never run `git rebase` or other interactive
   commands without `-c core.editor=true` or `GIT_EDITOR=true` to prevent
   interactive terminal hangs.
+
+## Maintenance Guide
+
+- Keep routing rows aligned when Git skills are added, renamed, or split.
+- Keep shared safety rules here and avoid duplicating specialized procedures from the owning skills.

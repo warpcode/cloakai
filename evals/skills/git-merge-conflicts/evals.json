@@ -29,12 +29,12 @@
     {
       "query": "Create a new isolated git worktree for a feature branch",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-worktrees"
     },
     {
       "query": "Should I use squash merge or explicit merge for this branch?",
       "should_trigger": false,
-      "expected_skill": "git-expert"
+      "expected_skill": "git-merge-strategies"
     },
     {
       "query": "Create a GitHub pull request from my current branch",
