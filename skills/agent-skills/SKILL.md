@@ -7,7 +7,7 @@ disable-slash-command: true
 
 # Agent Skills Structure
 
-Structural guide for `SKILL.md` packages: layout, discovery paths, frontmatter, minimal descriptions, platform extensions, script packaging, evals, and container selection. Prompt body craft lives in `../agent-prompts/references/prompts.md`.
+Structural guide for `SKILL.md` packages: layout, discovery paths, frontmatter, minimal descriptions, platform extensions, script packaging, evals, and container selection. Prompt body craft lives in `../agent-prompts/SKILL.md`.
 
 ## Package Layout
 

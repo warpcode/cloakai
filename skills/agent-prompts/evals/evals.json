@@ -6,6 +6,8 @@
     {"query": "Add a Mermaid diagram to my orchestration prompt", "should_trigger": true},
     {"query": "Create a scheduled Sentinel maintenance prompt for my repo", "should_trigger": true},
     {"query": "Refactor this prompt to remove manual think-step-by-step scaffolding", "should_trigger": true},
+    {"query": "Structure a phase-gated workflow prompt with exit gates and a verification checklist", "should_trigger": true},
+    {"query": "How should an always-on AGENTS.md root memory body differ from a scoped domain rule?", "should_trigger": true},
     {"query": "Validate hooks.json", "should_trigger": false, "expected_skill": "agent-hooks"},
     {"query": "Create a subagent frontmatter for Cursor", "should_trigger": false, "expected_skill": "agent-subagents"},
     {"query": "Scaffold a skill with evals", "should_trigger": false, "expected_skill": "agent-skills"},
@@ -45,6 +47,19 @@
       "assertions": [
         "Removes think-step-by-step scaffolding",
         "Goes zero-shot by default"
+      ]
+    },
+    {
+      "id": 4,
+      "name": "choose-prompt-body-structure",
+      "prompt": "Give me a body structure skeleton for a phase-gated release workflow and explain how it differs from global AGENTS.md memory, a scoped domain standard, and a verification checklist.",
+      "expected_output": "Routes to references/structures/ (overview, workflows-and-checklists, memory-and-rules) and provides concrete skeletons distinguishing always-on global memory, domain standards, phase-gated workflows with exit gates, and binary verification checklists.",
+      "files": [],
+      "assertions": [
+        "Includes the stored-prompt envelope (# Name/Topic + purpose, When to Use, Prerequisites when applicable, Maintenance Guide, and References when applicable)",
+        "Provides a concrete phase-gated workflow skeleton with invariants, phases, exit gates, and approval gate",
+        "Distinguishes global root memory (map/commands/non-negotiables) from scoped domain standards and audit checklists",
+        "Keeps prompt body skeletons harness-agnostic without frontmatter dialect keys"
       ]
     }
   ]

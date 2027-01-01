@@ -7,7 +7,7 @@ disable-slash-command: true
 
 # Slash Command Structure & Migration
 
-Deprecation status and conversion guide for moving legacy standalone command files to Agent Skills, plus schemas for the two active standalone command/workflow formats (OpenCode commands and Claude Code scripted JS workflows). For container selection, see `../agent-skills/SKILL.md`. For prompt body craft, see `../agent-prompts/references/prompts.md`.
+Deprecation status and conversion guide for moving legacy standalone command files to Agent Skills, plus schemas for the two active standalone command/workflow formats (OpenCode commands and Claude Code scripted JS workflows). For container selection, see `../agent-skills/SKILL.md`. For prompt body craft, see `../agent-prompts/SKILL.md`.
 
 `../agent-skills/SKILL.md#invocation-control` is the single source of truth for mapping manual-only or model-only invocation behavior to target keys — avoid duplicating exact skill frontmatter key names here.
 

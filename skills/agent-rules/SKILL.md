@@ -7,7 +7,7 @@ disable-slash-command: true
 
 # Rules & Instructions Structure
 
-Structural guide for persistent rule and instruction files: paths, extensions, frontmatter dialects, budgets, and precedence. Persistent rules supply **always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), path-scoped (`applyTo:`/`globs:`/`paths:`), or model-decision context**. Rules *guide* probabilistically; deterministic enforcement belongs in `agent-hooks` — see `../agent-skills/SKILL.md` and `../agent-hooks/SKILL.md` (for simulating path-scoped rules via hooks). For prompt body craft, see `../agent-prompts/references/prompts.md`.
+Structural guide for persistent rule and instruction files: paths, extensions, frontmatter dialects, budgets, and precedence. Persistent rules supply **always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), path-scoped (`applyTo:`/`globs:`/`paths:`), or model-decision context**. Rules *guide* probabilistically; deterministic enforcement belongs in `agent-hooks` — see `../agent-skills/SKILL.md` and `../agent-hooks/SKILL.md` (for simulating path-scoped rules via hooks). For prompt body craft, see `../agent-prompts/SKILL.md`.
 
 ## Platform Matrix
 

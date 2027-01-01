@@ -7,7 +7,7 @@ disable-slash-command: true
 
 # Agent & Subagent Structure
 
-Structural guide for custom agent and subagent definitions: discovery paths, file formats, frontmatter schemas, tool policies, and harness quirks. Keep agent definitions scoped to their target harness — paths, frontmatter keys, tool names, and permission models do not transfer verbatim. For container selection see `../agent-skills/SKILL.md`; for prompt body craft see `../agent-prompts/references/prompts.md`.
+Structural guide for custom agent and subagent definitions: discovery paths, file formats, frontmatter schemas, tool policies, and harness quirks. Keep agent definitions scoped to their target harness — paths, frontmatter keys, tool names, and permission models do not transfer verbatim. For container selection see `../agent-skills/SKILL.md`; for prompt body craft see `../agent-prompts/SKILL.md`.
 
 ## Discovery Matrix
 
