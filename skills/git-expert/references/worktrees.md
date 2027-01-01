@@ -65,7 +65,10 @@ Run bundled helper scripts relative to the `git-expert` skill directory (`<skill
 |---|---|---|
 | `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees | `bash <skill-dir>/scripts/worktrees.sh [-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--remove <path>] [--raw]` |
 | `@scripts/wt_test.sh` | Run a command or test suite inside a worktree with execution summary | `bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>` |
-| `@scripts/pr_sync.sh` | Sync a PR branch with a base ref (`--base <ref>`, defaulting to the auto-detected repository default branch) in an isolated worktree | `bash <skill-dir>/scripts/pr_sync.sh <pr-or-branch> [--base <ref>] [--continue \| --abort]` |
+
+For merging a base ref into a PR branch inside an isolated worktree, use the
+`git-merge-strategies` skill (`scripts/pr_sync.sh`), which delegates to these
+worktree helpers.
 
 ### Common Invocations
 

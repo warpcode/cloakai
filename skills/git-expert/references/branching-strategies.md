@@ -104,7 +104,7 @@ Rules:
 
 ## Merge vs Rebase
 
-See `@references/merge-strategies.md` for the full breakdown of
+See the `git-merge-strategies` skill for the full breakdown of
 merge types (explicit, fast-forward, rebase, squash) and when to use each.
 
 **Rule: Merge (public), Rebase (private).**
