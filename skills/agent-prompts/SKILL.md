@@ -11,7 +11,7 @@ Harness-agnostic guide to writing and structuring prompt bodies. Rules, skills, 
 
 ## When to Use
 
-- **Use when** authoring, structuring, or refactoring any stored prompt body (rule, skill, subagent, reusable command, or scheduled maintenance prompt).
+- **Use when** authoring, structuring, or refactoring any stored prompt body (rule, skill, subagent, reusable command, or scheduled unattended prompt).
 - **Use when** choosing between body archetypes (memory, domain standard, guardrail, task guide, phased workflow, checklist, role, orchestrator, or technical contract).
 - **Do NOT use** for harness-specific paths, extensions, or frontmatter schemas — route to `agent-rules`, `agent-skills`, `agent-subagents`, `agent-commands`, or `agent-hooks`.
 
@@ -24,12 +24,8 @@ Harness-agnostic guide to writing and structuring prompt bodies. Rules, skills, 
 | Selecting & composing prompt body structures | `@references/structures/overview.md` |
 | Global/root memory, compact cheat sheets, domain standards & single-rule guardrails | `@references/structures/memory-and-rules.md` |
 | Task guides, phased workflows, checklists/audits, interviews & parameterized prompts | `@references/structures/workflows-and-checklists.md` |
-| Specialist personas & multi-agent orchestrators / handoffs | `@references/structures/roles-and-orchestrators.md` |
+| Specialist personas, multi-agent orchestrators / handoffs & scheduled unattended agents | `@references/structures/roles-and-orchestrators.md` |
 | Technical contracts, config schemas & recipe references | `@references/structures/technical-contracts.md` |
-| Scheduled unattended maintenance agent design rules | `@references/prompts/maintenance-agents.md` |
-| Shared protocol for unattended repo agents | `@references/prompts/maintenance-agents/protocol.md` |
-
-Maintenance agent prompts live in `references/prompts/maintenance-agents/agents/` (`bolt`, `sentinel`, `ratchet`, `docs-auditor`, `flake-hunter`, `release-scribe`, `test-smith`, `workflow-warden`).
 
 ## Maintenance Guide
 

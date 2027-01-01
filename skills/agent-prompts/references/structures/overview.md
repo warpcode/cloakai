@@ -41,7 +41,7 @@ Wrap every stored prompt file (skills, rules/instructions, subagents, reusable c
 | Isolated specialist running with no parent conversation history | **Specialist Role Persona** | `40–120` lines | `@references/structures/roles-and-orchestrators.md` |
 | Coordinating multiple subagents or sequential handoffs | **Multi-Agent Orchestrator / Handoff** | `80–200` lines | `@references/structures/roles-and-orchestrators.md` |
 | Specifying config schemas, I/O contracts, exit codes & recipes | **Technical Contract & Recipe Reference** | `120–350` lines | `@references/structures/technical-contracts.md` |
-| Unattended scheduled coding run with no human & local clone only | **Scheduled Maintenance Agent** | standalone | `@references/prompts/maintenance-agents.md` |
+| Unattended scheduled coding run with no human & local clone only | **Scheduled / Unattended Agent** | standalone | `@references/structures/roles-and-orchestrators.md` |
 
 ## Composability Rules
 

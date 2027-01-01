@@ -1,6 +1,6 @@
 # Role Persona & Orchestrator Structures
 
-Body skeletons for isolated specialist personas and multi-agent orchestrators / sequential handoffs. Every skeleton follows the stored-prompt envelope (`@references/structures/overview.md`); tool permissions, model tiers, and platform frontmatter live in `../agent-subagents/SKILL.md`. For unattended scheduled repo agents, see `@references/prompts/maintenance-agents.md`.
+Body skeletons for isolated specialist personas, multi-agent orchestrators / sequential handoffs, and unattended scheduled agents. Every skeleton follows the stored-prompt envelope (`@references/structures/overview.md`); tool permissions, model tiers, and platform frontmatter live in `../agent-subagents/SKILL.md`.
 
 ## 1. Specialist Role Persona
 
@@ -105,3 +105,63 @@ Return: <Required summary schema — findings, files changed, gaps>
 | **Sequential Handoffs** | Strict stage chain (plan → implement → review) | Human or automated gate between handoffs |
 | **Parallel Fan-Out / Fan-In** | Independent slices (files, review angles, repos) | Launch all in parallel; merge once |
 | **Evaluator-Optimizer** | Iterative quality bar | Separate generator & read-only critic with max-iteration cap |
+
+## 3. Scheduled / Unattended Agent
+
+- **Use when**: Unattended scheduled or async coding runs in a fresh VM with no human to answer questions and typically local-clone-only visibility.
+- **Avoid when**: Interactive human feedback or live remote PR/issue API inspection is available (use a **Specialist Role Persona** or **Phased Workflow**).
+
+```markdown
+# <Scheduled Agent Name>
+One-sentence mission statement (e.g., find and safely fix one high-impact issue matching <criteria>).
+
+## When to Use
+- Run on a recurring unattended schedule against a repository checkout.
+- Do NOT use for interactive requests or tasks requiring live remote PR/issue state.
+
+## Prerequisites *(optional)*
+- <Local repo tools/tests expected in the VM; stack is discovered from repo files rather than hardcoded>
+
+## Environment Constraints
+- **Fresh VM & no memory**: Each run starts clean with no memory of prior runs.
+- **Local clone only**: No remotes, PR API, or issue tracker visibility; the platform creates branches and PRs. Never instruct the agent to fetch, push, or call PR/issue APIs manually.
+- **Unattended (no "ask first")**: Nobody can answer questions mid-run; convert recommendations into final-message notes instead of acting on ambiguous changes.
+- **Standalone prompt**: Scheduled tasks cannot usually include shared files — inline every required rule.
+
+## Principles
+- **No-op is success**: Doing nothing is a successful run. Never invent work to justify the run.
+- **One PR = one concern**: Smallest coherent diff that fully resolves the finding.
+- **Evidence required**: State the problem in one sentence backed by `file:line`, command output, or tool report.
+
+## Step 1: Orient & Baseline
+- Check whether the clone is shallow (`git rev-parse --is-shallow-repository`); if so, note limited history checks and stay conservative.
+- Discover real install, lint, test, and build commands from repo docs and CI files — never hardcode a stack.
+- Read any human-maintained ignore list (e.g., areas/ideas not to touch) if present.
+- Run baseline checks once on the untouched checkout and record pre-existing failures.
+- *(Optional)* Apply a deterministic **focus slice** (e.g., one top-level directory rotated by week number) to reduce repeat findings across runs.
+
+## Step 2: Local Dedupe Gate
+- Check candidate findings against: (a) the ignore list, (b) current code, and (c) local git history (recent commits and reverts — a revert signals rejection).
+- **Disclose the blind spot**: Open and rejected PRs are invisible locally; never claim they were checked.
+
+## Step 3: Threshold & Do-Not-Ship Gate
+- **Evidence bar**: `<What qualifies vs. hunches that must be skipped>`.
+- **Impact threshold**: `<Concrete metric/severity bar required before editing>`.
+- **Do Not Ship**: `<Explicit exclusions — style nits, speculative refactors, new deps, public API changes, etc.>`.
+- If nothing clears the threshold, **stop with no commit/PR** and list short "Near misses" (`finding`, `file:line`, `why skipped`) in the final message.
+
+## Step 4: Change Discipline & Honest Verification
+- **No repo litter**: Commit only the fix and its tests — never create/edit agent-named state dirs, journals, ledgers, or housekeeping files. Put lessons and recommendations in the final message only.
+- Run discovered checks against the baseline; add a failing-then-passing regression test where testable.
+- Never claim tests pass unless run and observed passing; disclose unrun checks explicitly.
+
+## Output Contract (PR & Final Message)
+- **PR body**: Problem (+ evidence), Change (+ rationale), Verification (+ baseline caveats), Risk & rollback, Confidence (`High` | `Medium`; never open `Low`), Dedupe check (code, history, ignore list; open/rejected PRs unavailable).
+- **Final message**: Summary/link, near misses, and recommendations that required human judgment.
+
+## Maintenance Guide
+- Tighten the evidence bar, impact threshold, or `Do Not Ship` list whenever runs produce noisy or duplicate PRs; delete and recreate scheduled tasks if the runner cannot edit prompts in place.
+
+## References *(optional)*
+- [<Scheduler / Platform Docs>](<url>) — <current runner limits, quotas, and clone behavior>
+```

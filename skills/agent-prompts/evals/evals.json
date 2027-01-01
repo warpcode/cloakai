@@ -4,7 +4,7 @@
     {"query": "Design a system prompt for a fact-based technical auditor", "should_trigger": true},
     {"query": "Which prompt pattern should I use for ambiguous user requests?", "should_trigger": true},
     {"query": "Add a Mermaid diagram to my orchestration prompt", "should_trigger": true},
-    {"query": "Create a scheduled Sentinel maintenance prompt for my repo", "should_trigger": true},
+    {"query": "Write a prompt structure for an unattended scheduled repo maintenance agent", "should_trigger": true},
     {"query": "Refactor this prompt to remove manual think-step-by-step scaffolding", "should_trigger": true},
     {"query": "Structure a phase-gated workflow prompt with exit gates and a verification checklist", "should_trigger": true},
     {"query": "How should an always-on AGENTS.md root memory body differ from a scoped domain rule?", "should_trigger": true},
@@ -30,12 +30,12 @@
     {
       "id": 2,
       "name": "schedule-maintenance-agent",
-      "prompt": "Set up a scheduled agent that hunts flaky tests.",
-      "expected_output": "Adapts references/prompts/maintenance-agents/agents/flake-hunter.md following protocol.md.",
+      "prompt": "How should I structure a prompt for an unattended scheduled agent that runs on a local repo clone?",
+      "expected_output": "Uses the Scheduled / Unattended Agent skeleton in references/structures/roles-and-orchestrators.md covering unattended VM constraints, no-op success, baseline/focus-slice orient, local dedupe gate with blind-spot disclosure, threshold/do-not-ship list, no repo litter, and honest verification.",
       "files": [],
       "assertions": [
-        "Uses the flake-hunter prompt",
-        "Follows the maintenance-agents protocol"
+        "References the Scheduled / Unattended Agent skeleton in references/structures/roles-and-orchestrators.md",
+        "Includes unattended environment constraints, no-op success, local dedupe blind-spot disclosure, threshold/do-not-ship gate, no repo litter, and honest verification"
       ]
     },
     {
