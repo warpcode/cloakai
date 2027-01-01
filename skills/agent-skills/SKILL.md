@@ -47,7 +47,7 @@ Standard agentskills.io keys shared across platforms: `name`, `description`, `li
 - **`description`**: Required; loaded on **every conversation turn** across the full skill catalog. Keep it as small as possible while still invoking the skill accurately:
   - Single-clause phrasing such as `Use when <actions> <core artifacts or formats>.` (no redundant capability + trigger sentences).
   - Target **<= 120 chars**; **<= 200 chars** recommended budget; **1024 chars** platform cap.
-  - Avoid platform lists or eval-query keyword stuffing; trim until removing another token drops trigger evals below `recall >= 0.9` or raises `fpr > 0.1`.
+  - Avoid platform lists or eval-query keyword stuffing; trim until removing another token would degrade trigger accuracy (target `recall >= 0.9`, `fpr <= 0.1` when measured with an external eval harness or manual review).
 
 ## Invocation Control
 
@@ -137,7 +137,7 @@ Keep helper scripts under `scripts/` self-contained and easy to invoke from any 
 
 Every created or edited skill package must satisfy:
 1. Valid YAML frontmatter, lowercase hyphenated `name` matching the folder name, `< 500` line `SKILL.md`, and all linked resources exist.
-2. Minimal `description` verified by metadata-only trigger evals (`recall >= 0.9`, `fpr <= 0.1`).
+2. Minimal `description` verified against trigger queries (target `recall >= 0.9`, `fpr <= 0.1` via an external eval harness or manual review — no runner script is bundled here).
 3. `evals/evals.json` contains `>= 3` task evals with concrete `assertions`, `>= 5` positive and `>= 5` negative `triggers`, and 100% coverage of every `workflows/*.md` file.
 4. Before creating a new skill, check the repo and `~/.agents/skills/` for existing duplicates or overlapping names.
 
@@ -154,7 +154,7 @@ Rules, Skills, Commands, and Subagents are all prompt containers — the main di
 | Always-on, path-scoped (`applyTo`/`globs`/`paths`), or model-decision prompt context loaded into the active session | **Rule** | `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.github/instructions/*.instructions.md`, `.cursor/rules/*.mdc`, `.agents/rules/*.md`, `.claude/rules/*.md` | `agent-rules` |
 | On-demand multi-file package (metadata-only until triggered) bundling markdown, optional `references/`/`workflows/`/`templates/`/`scripts/`, and `evals/evals.json` | **Skill** | `.agents/skills/<name>/SKILL.md` (and platform mirrors) | `agent-skills` |
 | Isolated execution context with dedicated `model`, tool allow/deny or `permission` policy, workspace mode, and turn caps | **Subagent / Agent** | `.agents/agents/<name>.md`, `.claude/agents/<name>.md`, `.github/agents/<name>.agent.md`, `.opencode/agents/<name>.md`, `.hermes/agents/<name>.yaml` | `agent-subagents` |
-| Explicit user-invoked `/name` entrypoint binding arguments, file/selection context, or scripted JS flows | **Command** | `.github/prompts/*.prompt.md`, `.claude/commands/*.md`, `.claude/workflows/*.js`, `.agents/workflows/*.md`, `.gemini/commands/*.toml` | `agent-commands` |
+| Explicit user-invoked `/name` entrypoint binding arguments, file/selection context, or scripted JS flows (active standalone formats; legacy command formats on most harnesses are deprecated in favor of manual-only Skills — see `#invocation-control`) | **Command** | Active: `.opencode/commands/*.md`, `.claude/workflows/*.js`; legacy/deprecated: `.github/prompts/*.prompt.md`, `.claude/commands/*.md`, `.agents/workflows/*.md`, `.gemini/commands/*.toml` | `agent-commands` |
 | Deterministic code executed automatically on lifecycle events (`PreToolUse`, `PostToolUse`, `Stop`, etc.) | **Hook** | `hooks.json`, `.claude/settings.json`, `.github/hooks/*.json`, `.opencode/plugins/*.ts` | `agent-hooks` |
 | Prompt body craft (goal scoping, structure, output contracts, Mermaid rules, maintenance prompts) inside any container | **Prompt** | Body content of any container above | `agent-prompts` |
 
@@ -162,5 +162,5 @@ Rules, Skills, Commands, and Subagents are all prompt containers — the main di
 
 1. **Rules vs Skills**: A Rule is a single file (root memory or frontmatter-scoped) attached automatically by scope/glob. A Skill is a named folder package loaded on demand from its `description`, supporting bundled resources, scripts, and evals.
 2. **Skills vs Subagents**: A Skill loads into the caller's active session with no separate tool/model sandbox. A Subagent runs in an isolated context window with its own model tier, tool permissions, and optional worktree/workspace isolation.
-3. **Commands vs Skills / Subagents**: A Command is an explicit `/name` entrypoint with argument placeholders (and optional shell pre-exec or JS workflow primitives); reuse a Skill or Subagent when the same logic must be triggered automatically or shared across entrypoints.
+3. **Commands vs Skills / Subagents**: Most harnesses have merged/deprecated standalone commands into manual-only Skills (see `#invocation-control`); `agent-commands` covers legacy migration plus the active standalone formats (`.opencode/commands/*.md`, `.claude/workflows/*.js`). Reuse a Skill or Subagent when the same logic must be triggered automatically or shared across entrypoints.
 4. **Rules vs Hooks**: Rules supply probabilistic prompt context. Hooks execute deterministic code at lifecycle events; pair them when an invariant must be enforced reliably.

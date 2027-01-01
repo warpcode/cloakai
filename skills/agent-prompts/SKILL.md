@@ -58,13 +58,13 @@ These guides intentionally omit harness-specific frontmatter, paths, and tool na
 
 ## Stored-Prompt Envelope
 
-Every **stored prompt file** (skills, rules/instructions, subagents, reusable commands — not ad-hoc one-off user prompts) MUST wrap its archetype body in this envelope:
+Every **stored prompt file** (skills, rules/instructions, subagents, reusable commands — not ad-hoc one-off user prompts) SHOULD wrap its archetype body in this envelope (recommended for long-lived prompt packages):
 
 1. **`# <Name / Topic>` + purpose line** *(always required)*: Main Markdown heading matching the file/topic name, immediately followed by a 1-sentence summary of what the prompt is for.
 2. **`## When to Use`** *(when applicable — especially rules/instructions and skills)*: Concrete dos and do-nots of when to activate it, **primarily dos** with narrow do-not exclusions. Omit only where scope is unconditional (e.g., always-on global/root memory).
 3. **`## Prerequisites`** *(when applicable)*: Required skills, MCP servers, tools, CLIs/commands, or auth/config needed before using the prompt (e.g., an installed and authenticated `gh` CLI, with a quick check or install command).
 4. **Archetype body sections**: Choose the shape that matches what the prompt does (`#archetype-selector--routing`).
-5. **`## Maintenance Guide`** *(always required)*: How and when to review, update, prune, or re-verify this prompt file.
+5. **`## Maintenance Guide`** *(recommended for long-lived prompt packages)*: How and when to review, update, prune, or re-verify this prompt file.
 6. **`## References`** *(when applicable — directly after `## Maintenance Guide`)*: External docs, specs, or sources used to author the prompt so maintainers can re-verify or update it later. For evolving docs/specs, record the verification date and any caveats or corrections next to the link.
 
 ```markdown
@@ -79,7 +79,7 @@ Every **stored prompt file** (skills, rules/instructions, subagents, reusable co
 
 <Archetype-specific body sections from the matrix above>
 
-## Maintenance Guide *(always required)*
+## Maintenance Guide *(recommended)*
 - <When/how to review, update, prune, and re-verify this prompt.>
 
 ## References *(if applicable — external sources for later verification/updates)*

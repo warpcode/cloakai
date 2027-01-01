@@ -70,7 +70,7 @@ Structural guide for deterministic lifecycle hooks: discovery paths, event maps,
 - Export async `Plugin` from `@opencode-ai/plugin` receiving `{ project, client, $, directory, worktree }` returning handlers:
   - `"tool.execute.before": async (input, output) => { ... }` — mutate `output.args` or `throw new Error(...)` to abort.
   - `"tool.execute.after"`, `"shell.env"` (mutate `output.env`), `"session.*"`, `"tui.prompt.append"`, `"message.updated"`, `"permission.asked"`, or register tools via `tool({...})`.
-- Starter template: `templates/hooks/opencode-guard-plugin.ts`.
+- Starter template: `@templates/hooks/opencode-guard-plugin.ts`.
 
 ### OpenAI Codex / ChatGPT
 - Docs: <https://learn.chatgpt.com/docs/agent-configuration/rules>
@@ -120,7 +120,7 @@ Canonical pattern for enforcing path-scoped instructions and hard guardrails on 
 
 Inspect modified/staged/untracked files from git, match YAML frontmatter globs (`applyTo` / `globs` / `paths`) across `.github/instructions`, `.agents/rules`, and `.claude/rules`, and emit matching rule markdown as structured context JSON.
 
-- **Reusable script**: `templates/hooks/rule-injector.sh` (do not copy inline — adapt directly).
+- **Reusable script**: `@templates/hooks/rule-injector.sh` (do not copy inline — adapt directly).
 
 | Platform | Config File | Event | Injection Format |
 |---|---|---|---|
@@ -136,11 +136,11 @@ Prompt rules can be missed under long context. Intercept tool calls before execu
 ```mermaid
 flowchart TD
     A["Agent requests tool call"] --> B["PreToolUse / tool.execute.before"]
-    B --> C{"Secret file (.env*, *.pem, id_rsa)<br/>or destructive cmd (rm -rf, push --force)?"}
+    B --> C{"Secret file (.env*, *.pem, id_rsa) or destructive cmd (rm -rf, push --force)?"}
     C -->|Yes| D["BLOCK (exit 2 / throw Error / decision: deny)"]
     C -->|No| E["ALLOW (exit 0)"]
 ```
 
-- **OpenCode TypeScript plugin**: adapt `templates/hooks/opencode-guard-plugin.ts` (`@opencode-ai/plugin` `tool.execute.before`, throwing `Error` to abort).
+- **OpenCode TypeScript plugin**: adapt `@templates/hooks/opencode-guard-plugin.ts` (`@opencode-ai/plugin` `tool.execute.before`, throwing `Error` to abort).
 - **Claude / Copilot / Codex / Antigravity**: attach a fast fail-closed script to `PreToolUse` returning exit `2` with the policy reason on `stderr` (or platform deny JSON — see Platform Contracts above).
 - Never use exit `1` expecting a deterministic block; standard block status across Claude, Copilot, Antigravity, Codex, and Cursor is **exit `2`** (or explicit JSON `deny` / `allow: false`).

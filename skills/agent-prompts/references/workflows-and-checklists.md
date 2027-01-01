@@ -1,6 +1,6 @@
 # Workflows, Checklists, Parameterized & Discovery Prompt Structures
 
-Body skeletons for task guides, phase-gated workflows, audit/verification checklists, parameterized prompts, and guided discovery / interview protocols. Every skeleton follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../agent-skills/SKILL.md` and `../agent-commands/SKILL.md`.
+Body skeletons for task guides, phase-gated workflows, audit/verification checklists, parameterized prompts, and guided discovery / interview protocols. Every skeleton follows the stored-prompt envelope (`../SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../../agent-skills/SKILL.md` and `../../agent-commands/SKILL.md`.
 
 ## 1. Flexible Task Guide / Runbook
 

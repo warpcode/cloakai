@@ -1,6 +1,6 @@
 # Memory, Rules & Guardrail Structures
 
-Body skeletons for always-on context, scoped conventions, full domain standards, and single-rule behavioral contracts. Every skeleton follows the stored-prompt envelope (`SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../agent-rules/SKILL.md`.
+Body skeletons for always-on context, scoped conventions, full domain standards, and single-rule behavioral contracts. Every skeleton follows the stored-prompt envelope (`../SKILL.md#stored-prompt-envelope`); frontmatter and paths live in `../../agent-rules/SKILL.md`.
 
 ## 1. Global / Root Memory
 
@@ -111,7 +111,7 @@ Scope sentence: what code, artifacts, or tasks these standards govern.
 ## 4. Single-Rule Behavioral Guardrail Contract
 
 - **Use when**: Enforcing **one high-stakes behavioral invariant** where edge cases and carve-outs cause repeated drift.
-- **Avoid when**: A deterministic check can block the violation automatically — enforce via a hook (`../agent-hooks/SKILL.md`).
+- **Avoid when**: A deterministic check can block the violation automatically — enforce via a hook (`../../agent-hooks/SKILL.md`).
 
 ````markdown
 # <Rule Name>

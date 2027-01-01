@@ -23,7 +23,7 @@ Structural guide for persistent rule and instruction files: paths, extensions, f
 
 ## Cross-Platform Dialect Mapping
 
-Never mix keys from multiple platform dialects in the same file.
+Prefer one platform dialect per file. The only supported shared-file mix is pairing Copilot `applyTo` with Antigravity `trigger: glob` and comma-separated string `globs` (never add Cursor `alwaysApply` or Claude Code `paths`).
 
 | Behavior | Copilot / VS Code | Cursor (`.mdc`) | Antigravity (`.md`) | Claude Code (`.md`) |
 |---|---|---|---|---|
@@ -77,5 +77,5 @@ Never mix keys from multiple platform dialects in the same file.
 
 - **Scope hierarchy**: path-scoped rules > subdirectory `AGENTS.md` > root memory (`AGENTS.md`/`CLAUDE.md`/`.github/copilot-instructions.md`) > global defaults (`~/.agents/AGENTS.md`, `~/.gemini/GEMINI.md`). Explicit negative constraints override permissive defaults.
 - **Activation priority** (token economy): glob/path scoping > model decision > manual `@mention` > always-on (universal non-negotiables only).
-- **Single-dialect frontmatter**: Do not mix keys from multiple platform dialects in the same file.
+- **Single-dialect frontmatter**: Do not mix keys from multiple platform dialects in the same file, except the Copilot `applyTo` + Antigravity `trigger: glob`/`globs` shared-file pairing noted above.
 - **Stay within platform budgets**: Link canonical repo files instead of inlining large blocks so files stay inside each harness's character or line cap.

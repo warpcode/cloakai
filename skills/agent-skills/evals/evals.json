@@ -3,7 +3,7 @@
   "triggers": [
     {"query": "Create a new agent skill package with SKILL.md, workflows, and evals", "should_trigger": true},
     {"query": "Validate my .github/skills/my-skill directory and check eval coverage", "should_trigger": true},
-    {"query": "Run trigger routing evals on our consolidated skill description", "should_trigger": true},
+    {"query": "Write metadata-only trigger routing eval cases for our consolidated skill description", "should_trigger": true},
     {"query": "Split this oversized SKILL.md into references and scripts", "should_trigger": true},
     {"query": "What frontmatter keys and discovery paths do Claude Code and Cursor support for SKILL.md?", "should_trigger": true},
     {"query": "Create a PreToolUse hook that blocks rm -rf", "should_trigger": false, "expected_skill": "agent-hooks"},

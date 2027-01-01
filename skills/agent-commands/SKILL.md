@@ -33,37 +33,37 @@ Deprecation status and conversion guide for moving legacy standalone command fil
 
 ## Per-Harness Conversion Details
 
-#### Google Antigravity
+### Google Antigravity
 - **Paths**: Workspace `.agents/workflows/` (legacy `.agent/workflows/`, `_agents/workflows/`) or global `~/.gemini/config/workflows/`, `~/.gemini/antigravity/global_workflows/` → `.agents/skills/<name>/SKILL.md` or `~/.gemini/config/skills/<name>/SKILL.md`.
 - **Keys**: Remove `mode`, `temperature`, `max_turns`, `capabilities.*`, and `inheritCustomizations`; move isolated tool/model policies to `../agent-subagents/SKILL.md#google-antigravity` if needed.
 
-#### Claude Code
+### Claude Code
 - **Paths**: Global `~/.claude/commands/` → `~/.claude/skills/<name>/SKILL.md`. Flatten `/dir:name` subdirectories or package them as a plugin.
 - **Keep**: `argument-hint`, `allowed-tools`, `model`, `effort`, `context: fork`, `paths`, and body substitutions (`$ARGUMENTS`, `$1..$N`, `` !`cmd` ``). Leave `.claude/workflows/*.js` as scripted JS workflows (see below).
 
-#### VS Code / GitHub Copilot
+### VS Code / GitHub Copilot
 - **Paths**: Global `~/.config/Code/User/prompts/` → `~/.copilot/skills/<name>/SKILL.md`; strip the `.prompt.md` suffix.
 - **Keys**: Drop `model`, `tools`, `agent`, `target`, and `handoffs`; move explicit `model`/`tools`/handoff overrides to a custom agent (`../agent-subagents/SKILL.md#github-copilot--vs-code`) if needed.
 - **Variables**: Keep `${workspaceFolder}`, `${file}`, `${selectedText}`; replace `#file:` refs with relative links to bundled files.
 
-#### Cursor
+### Cursor
 - **Paths**: Global `~/.cursor/commands/` → `~/.cursor/skills/<name>/SKILL.md`; keep the body verbatim.
 - **Keys**: Drop `argument-hint` and `allowed-tools`.
 
-#### OpenAI Codex / ChatGPT
+### OpenAI Codex / ChatGPT
 - **Paths**: Global `~/.codex/prompts/<name>.md` → `~/.agents/skills/<name>/SKILL.md` or `~/.codex/skills/<name>/SKILL.md`.
 - **Keys & placeholders**: Keep strict agentskills.io metadata; drop `argument-hint`; refactor `$ARGUMENTS`, `$1..$9`, and `$UPPERCASE_NAME` into natural-language instructions.
 - **Invocation**: Apply Codex's manual-only policy from `../agent-skills/SKILL.md#invocation-control` (explicit `$<name>` / `/skills` invocation).
 
-#### Gemini CLI
+### Gemini CLI
 - **Format**: Convert `.toml` (`description`, `prompt`) into `SKILL.md` YAML frontmatter + Markdown body; flatten `/dir:name` subdirectories into hyphenated folder names.
 - **Placeholders**: Replace `{{args}}` with `$ARGUMENTS` or natural-language instructions.
 
-#### OpenCode
+### OpenCode
 - **When to convert**: Keep `.opencode/commands/` for manual macros needing `$1..$n`, `!<cmd>`, or `agent`/`model`/`subtask` overrides (see Active Command Formats below).
 - **When migrating to a skill**: Strip `agent`, `model`, and `subtask`; bundle supporting files under `.opencode/skills/<name>/`.
 
-#### Nous Hermes Agent
+### Nous Hermes Agent
 - Already unified on `skills/<name>/SKILL.md`; no file conversion required.
 
 ## Active Command Formats
@@ -80,7 +80,6 @@ Deprecation status and conversion guide for moving legacy standalone command fil
 - **Locations**: Workspace `.claude/workflows/<name>.js` or global `~/.claude/workflows/<name>.js`; invoked via `/workflows`.
 - **Runtime**: Sandboxed (no dynamic `import()`), max **16 concurrent** / **1,000 runs**.
 - **Contract**: Exports `meta = { name, description }`; exposes `args`, `agent(prompt, {schema, label, phase, model, tools})` (returns `null` on failure — filter with `.filter(Boolean)`), `pipeline(items, ...stages)`, `parallel(thunks)`.
-- **Starter template**: `templates/commands/scripted-workflow.js`.
 
 ## References
 

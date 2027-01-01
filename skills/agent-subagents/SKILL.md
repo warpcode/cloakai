@@ -27,7 +27,7 @@ Docs: <https://antigravity.google/docs/subagents/>
 
 > **Warning**: Unmapped or misspelled tool names in `tools` can hang the subagent process. Check all tool names against the attested list below.
 
-- **Documented frontmatter keys only** (14): `name` *(req)*, `description` *(req)*, `tools`, `mainAgent`, `subagent`, `model`, `workspace`, `commandExecutionPolicy`, `mcpServers`, `skills`, `plugins`, `excludeDefaultComponents`, `inheritMcp`, `inheritCustomizations`.
+- **Documented frontmatter keys** (14): `name` *(req)*, `description` *(req)*, `tools`, `mainAgent`, `subagent`, `model`, `workspace`, `commandExecutionPolicy`, `mcpServers`, `skills`, `plugins`, `excludeDefaultComponents`, `inheritMcp`, `inheritCustomizations`. (Unknown keys are ignored — stick to documented keys for forward compatibility.)
 - **Enums**:
   - `model`: `inherit` | `flash_lite` | `flash` | `pro`
   - `workspace`: `inherit` | `branch` | `share`
@@ -93,6 +93,6 @@ Docs: <https://hermes-agent.nousresearch.com/docs/developer-guide/creating-agent
 
 ## General Structural Rules
 
-- **Author platform frontmatter independently**: Do not copy keys verbatim across harnesses (for example, OpenCode uses singular `permission`, Antigravity rejects undocumented keys, and Hermes uses pure YAML).
+- **Author platform frontmatter independently**: Do not copy keys verbatim across harnesses (for example, OpenCode uses singular `permission`, Antigravity documents a fixed 14-key schema and ignores unknown keys — stick to documented keys for forward compatibility — and Hermes uses pure YAML).
 - **Minimal delegation `description`**: Keep `description` concise and specific so the router delegates accurately without inflating metadata context.
 - **Least-privilege config**: Restrict `tools`, `permission`, or `disallowedTools` to what the subagent needs, choose the lightest appropriate `model` tier, and set turn/workspace caps (`maxTurns`, `steps`, `workspace`/`isolation`) where the harness supports them.
