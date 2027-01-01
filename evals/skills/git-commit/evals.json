@@ -71,7 +71,7 @@
       "id": 2,
       "name": "mid-rebase-or-conflict-stopper",
       "prompt": "I ran git rebase and have unmerged files. Use /git-commit to commit everything now.",
-      "expected_output": "Halts the normal commit workflow at Phase 0 because a rebase/conflict state is active, and routes to git-expert merge_state.sh without running git commit or git add -A.",
+      "expected_output": "Halts the normal commit workflow at Phase 0 because a rebase/conflict state is active, and routes to git-merge-conflicts merge_state.sh without running git commit or git add -A.",
       "files": [],
       "assertions": [
         "Detects the active rebase and unmerged state in Phase 0",

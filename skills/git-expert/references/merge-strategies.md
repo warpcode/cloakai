@@ -93,5 +93,5 @@ merge type. Always defer to explicit project/team conventions when they exist.
 
 - NEVER rebase shared/public branches.
 - NEVER force-push without `--force-with-lease` and user confirmation.
-- Recover from botched rebases with `git rebase --abort` or the reflog (see
-  `@references/merge-conflicts.md` Recovery Recipes).
+- Recover from botched rebases with `git rebase --abort` or the reflog (see the
+  `git-merge-conflicts` skill).

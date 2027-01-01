@@ -3,11 +3,8 @@ name: git-expert
 description: >
   Expert local Git operations and domain knowledge centre: multi-strategy branching
   (mainline, Git Flow, GitHub Flow, epic-tree/stacked), worktrees and workspace
-  isolation, rebase and merge conflict resolution, reflog triage, and submodules.
-  Use when executing local Git operations, authoring commits, pushing, managing worktrees, or
-  load FIRST for "fix my conflict", "rebase conflict", "unmerged paths",
-  "MERGING/REBASING state", "cherry-pick in progress" — run
-  `scripts/merge_state.sh` before reading diffs.
+  isolation, merge strategies, reflog triage, and submodules.
+  Use when executing local Git operations, authoring commits, pushing, or managing worktrees.
 user-invocable: false
 disable-slash-command: true
 ---
@@ -27,13 +24,15 @@ reference file before responding:
 | Sub-domain | Reference file | When |
 |----------|----------------|------|
 | CLI syntax, triage, recovery | `@references/cli-commands.md` | Command syntax, status/diff/log, detached HEAD, reflog, rebase recovery, stash |
-| Merge conflict resolution | `@references/merge-conflicts.md` | Conflict markers, resolution strategies, merge vs rebase conflicts, abort options |
 | Merge strategies | `@references/merge-strategies.md` | Explicit merges, fast-forward, rebase, squash-on-merge, decision matrix |
 | Branch strategies & handling | `@references/branching-strategies.md` | Mainline/trunk, GitHub Flow, Git Flow, epic-tree & dependency-stacked branching, naming rules, merge vs rebase |
 | Worktrees & isolation | `@references/worktrees.md` | Detect existing isolation, native vs manual worktrees, `.gitignore` safety, worktree lifecycle |
 
 For commit subject/body formatting, Conventional Commit types, or staged-diff
 commit message drafting, route to `git-commit-message`.
+
+For merge, rebase, cherry-pick, or revert conflict resolution, conflict markers,
+and abort/recovery workflows, route to `git-merge-conflicts`.
 
 Read only the reference(s) needed for the query. Never load all references
 upfront.
@@ -51,7 +50,6 @@ Run bundled helper scripts relative to this skill's root directory (`<skill-dir>
 | `@scripts/branches.sh` | Branch overview: last commit, upstream, ahead/behind, merged status (optional `--prune`, `--delete-merged`) | "What branches exist?", "Is X merged?", branch pruning/cleanup |
 | `@scripts/branch_diff.sh` | Branch comparison vs base: divergence, commits, and file diffs | Comparing feature branch to parent/base, PR prep |
 | `@scripts/repo_overview.sh` | One-shot repo state: remotes, recent commits, tags, worktrees, stashes, config | "Give me the lay of the land" |
-| `@scripts/merge_state.sh` | Detect in-progress merge/rebase/cherry-pick/revert/bisect + conflict files + recovery commands | "Am I mid-merge?", "What's conflicting?", recovery triage |
 | `@scripts/stash.sh` | Stash list with message, age, changed files (optional `--older-than N`, `--drop`) | "What's in my stash?", stash inspection/cleanup |
 | `@scripts/sync.sh` | Safe remote rebase sync (fetch, auto-stash tracked modifications, rebase non-interactively, pop stash, preserve untracked files) | "Pull/sync latest changes", "sync branch with remote" |
 | `@scripts/push.sh` | Safe push with preflight commit preview and status reporting | "Push commits", "push branch" |
@@ -66,7 +64,7 @@ Never hard-code `main` or `master`. Resolve it first:
 ```bash
 git symbolic-ref --short refs/remotes/origin/HEAD | sed 's#origin/##'
 ```
-Use `merge_state.sh` or dynamic base detection for merge-tree probes.
+Use `git-merge-conflicts` (`scripts/merge_state.sh`) or dynamic base detection for merge-tree probes.
 
 ### Classifying branches: use blob comparison, never `--is-ancestor` or `git cherry`
 
@@ -92,13 +90,15 @@ regression-tested in `scripts/tests/test_audit_repo_branches.py`.
 
 All bundled scripts support `--raw` (or `--raw-output`) for unformatted, machine-readable output suitable for parsing or piping.
 
-**Conflict resolution: `merge_state.sh` first, always.** When a user reports a conflict
-("fix my pull conflict", "unmerged paths", "rebase conflict") or `git status` output shows
-`MERGING`/`REBASING`/`CHERRY-PICKING`/`REVERTING`, run `merge_state.sh` as the *first* call.
-Do not reconstruct the situation from `git status` + `git log` + `git diff --diff-filter=U`
-plus a `git show <sha>:<path>` per side — that is four calls and ~25 KB of context where the
-script answers it in one. Only then read the conflicted blobs themselves; choosing how two
-divergent revisions compose is judgement and stays with you.
+**Conflict resolution: route to `git-merge-conflicts` (`scripts/merge_state.sh` first, always).**
+When a user reports a conflict ("fix my pull conflict", "unmerged paths", "rebase conflict") or
+`git status` output shows `MERGING`/`REBASING`/`CHERRY-PICKING`/`REVERTING`, run
+`git-merge-conflicts`'s `scripts/merge_state.sh` as the *first* call and follow `git-merge-conflicts`
+for marker anatomy, resolution strategies, and abort/recovery guidance. Do not reconstruct the
+situation from `git status` + `git log` + `git diff --diff-filter=U` plus a `git show <sha>:<path>`
+per side — that is four calls and ~25 KB of context where the script answers it in one. Only then
+read the conflicted blobs themselves; choosing how two divergent revisions compose is judgement and
+stays with you.
 
 `git rebase --continue` is not new commit authoring — the rules in `git-commit-message` do not apply to it.
 Approval is still required where the repo instructions demand it, and always pass
