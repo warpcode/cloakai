@@ -52,10 +52,11 @@ for DIR in "${RULE_DIRS[@]}"; do
     if [ -n "$GLOBS" ]; then
       MATCHED=0
       for GLOB in $GLOBS; do
+        GLOB_ZERO_DIR="${GLOB//\*\*\//}"
         while IFS= read -r FILE; do
           [ -n "$FILE" ] || continue
           # shellcheck disable=SC2053
-          if [[ "$FILE" == $GLOB ]]; then
+          if [[ "$FILE" == $GLOB || "$FILE" == $GLOB_ZERO_DIR ]]; then
             MATCHED=1
             break 2
           fi
