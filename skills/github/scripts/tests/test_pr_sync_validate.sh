@@ -78,11 +78,22 @@ if [ ! -e "$T/wt4" ]; then ok "dry-run created no worktree"; else bad "dry-run c
 # 8. Validation failure -> rc 3.
 git -C "$T/clone" worktree remove --force "$T/wt1"
 git -C "$T/clone" branch -D feature >/dev/null
+git -C "$T/clone" checkout -q -b feature_clean master
+echo clean >"$T/clone/clean.txt"
+git -C "$T/clone" add clean.txt
+git -C "$T/clone" commit -q -m clean
+git -C "$T/clone" push -q origin feature_clean
+git -C "$T/clone" checkout -q master
+echo master-nonconflict >"$T/clone/master.txt"
+git -C "$T/clone" add master.txt
+git -C "$T/clone" commit -q -m master-nonconflict
+git -C "$T/clone" push -q origin master
 set +e
-bash "$SCRIPT" 5 --repo o/r --repo-dir "$T/clone" --wt "$T/wt5" --validate "false" >/dev/null 2>&1; rc=$?
+out="$(STUB_HEAD=feature_clean bash "$SCRIPT" 5 --repo o/r --repo-dir "$T/clone" --wt "$T/wt5" --validate "false" 2>&1)"; rc=$?
 set -e
-# Merge conflicts again (feature is unmerged remotely), so rc 2 precedes validation; assert not 0.
-if [ "$rc" != 0 ]; then ok "failure path returns nonzero (rc $rc)"; else bad "failure path returns nonzero"; fi
+expect_rc "validation failure exits 3" 3 "$rc"
+if [ -d "$T/wt5" ]; then ok "worktree left in place on validation failure"; else bad "worktree left in place on validation failure"; fi
+case "$out" in *"validation failed"*) ok "validation failure reported" ;; *) bad "validation failure reported" ;; esac
 
 echo
 if [ "$FAILS" = 0 ]; then

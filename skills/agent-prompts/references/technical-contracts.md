@@ -2,12 +2,10 @@
 
 Body skeleton for documenting deterministic systems, CLIs, hook contracts, config schemas, plugin APIs, or integration specs. Follows the stored-prompt envelope (`../SKILL.md#stored-prompt-envelope`); frontmatter and paths depend on the container (`../../agent-skills/SKILL.md#artifact-decision-matrix`).
 
-## When to Use / Avoid
+## 1. Technical Contract & Recipe Reference
 
 - **Use when**: Correctness depends on exact file layouts, JSON/YAML/CLI schemas, stdin/stdout/exit-code contracts, and concrete worked recipes.
 - **Avoid when**: Giving high-level principles (use a **Domain Standard**) or guiding an interactive procedure (use a **Task Guide** or **Phased Workflow**).
-
-## Skeleton
 
 `````markdown
 # <System / Tool> Reference

@@ -23,8 +23,8 @@ Execution commands for pull requests: create, update, publish, view, review, and
 ### Audit a Pull Request (Composite Bundle)
 Collect full metadata, clean diff, head file copies, and check runs in a single call:
 ```bash
-# Auto-detected repository
-bash @scripts/pr_audit_bundle.sh --repo <owner/repo> --pr 42 --out /tmp/pr42
+# Explicit repository (required — never auto-detected)
+bash <skill-dir>/scripts/pr_audit_bundle.sh --repo <owner/repo> --pr 42 --out /tmp/pr42
 ```
 
 ### Create a Pull Request (Always Draft)
@@ -65,28 +65,28 @@ gh pr edit 42 --add-reviewer github-copilot[bot]
 > Always verify review checks and ruleset invariants first before initiating merge.
 
 ```bash
-# Standard auto-detected repository
-bash @scripts/merge_pull_request.sh --pull-number 42
+# Explicit repository (required by SKILL.md and --help; script still falls back to gh repo view if omitted)
+bash <skill-dir>/scripts/merge_pull_request.sh --repo <owner/repo> --pull-number 42
 
 # Explicit repository override
-bash @scripts/merge_pull_request.sh --owner "octocat" --repo "hello-world" --pull-number 42
+bash <skill-dir>/scripts/merge_pull_request.sh --owner "octocat" --repo "hello-world" --pull-number 42
 
 # Ruleset bypass with admin privileges (required when rulesets require admin)
-bash @scripts/merge_pull_request.sh --owner "octocat" --repo "hello-world" --pull-number 42 --admin
+bash <skill-dir>/scripts/merge_pull_request.sh --owner "octocat" --repo "hello-world" --pull-number 42 --admin
 ```
 
 ### List & Filter Pull Requests
 ```bash
 # 1. Basic open PRs overview on auto-detected repository
-bash @scripts/list_pull_requests.sh
+bash <skill-dir>/scripts/list_pull_requests.sh
 
 # 2. Discovery & Filtering with triage flags
-bash @scripts/list_pull_requests.sh --approved
-bash @scripts/list_pull_requests.sh --commits-after-review --state OPEN --limit 50
+bash <skill-dir>/scripts/list_pull_requests.sh --approved
+bash <skill-dir>/scripts/list_pull_requests.sh --commits-after-review --state OPEN --limit 50
 ```
 
 ### Rollup PR State & CI Health
 ```bash
 # Dense table of state, draft, head SHA, review decision, mergeability, and CI checks
-python3 @scripts/pr_state_rollup.py --repo <owner/repo> 42 43
+python3 <skill-dir>/scripts/pr_state_rollup.py --repo <owner/repo> 42 43
 ```
