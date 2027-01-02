@@ -34,7 +34,9 @@ main() {
         exit 0
         ;;
       *)
-        shift
+        err "Unknown argument: $1"
+        echo "Usage: $0 [--raw|--raw-output]" >&2
+        exit 1
         ;;
     esac
   done

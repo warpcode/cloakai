@@ -114,7 +114,30 @@ if [[ "$RAW_OUTPUT" -eq 1 ]]; then
   exit 0
 fi
 
-AHEAD="$(git log "${REMOTE_REF}..HEAD" --oneline 2>/dev/null | wc -l | tr -d ' ' || true)"
+REMOTE_EXISTS=0
+if git rev-parse --verify -q "refs/remotes/${REMOTE_REF}" >/dev/null 2>&1; then
+  REMOTE_EXISTS=1
+fi
+
+if [[ "$REMOTE_EXISTS" -eq 1 ]]; then
+  COMMIT_LOG="$(
+    git log "refs/remotes/${REMOTE_REF}..HEAD" --oneline 2>/dev/null || true
+  )"
+  if [[ -n "$COMMIT_LOG" ]]; then
+    AHEAD="$(printf '%s\n' "$COMMIT_LOG" | wc -l | tr -d ' ')"
+  else
+    AHEAD=0
+  fi
+else
+  COMMIT_LOG="$(
+    git log HEAD --not --remotes="${REMOTE}" --oneline 2>/dev/null || true
+  )"
+  if [[ -n "$COMMIT_LOG" ]]; then
+    AHEAD="$(printf '%s\n' "$COMMIT_LOG" | wc -l | tr -d ' ')"
+  else
+    AHEAD=0
+  fi
+fi
 
 if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "# Git Push (Dry Run)"
@@ -123,41 +146,57 @@ if [[ "$DRY_RUN" -eq 1 ]]; then
   echo "|---|---|"
   echo "| Current Branch | \`$CURRENT_BRANCH\` |"
   echo "| Destination | \`$REMOTE_REF\` |"
+  if [[ "$REMOTE_EXISTS" -eq 0 ]]; then
+    echo "| Remote Ref | New remote branch |"
+  fi
   echo "| Commits to Push | $AHEAD |"
-  if [[ "$AHEAD" -gt 0 ]]; then
+  if [[ -n "$COMMIT_LOG" ]]; then
     echo ""
     echo "**Commits to be pushed:**"
-    git log "${REMOTE_REF}..HEAD" --oneline | sed 's/^/- /'
+    printf '%s\n' "$COMMIT_LOG" | sed 's/^/- /'
+  elif [[ "$REMOTE_EXISTS" -eq 0 ]]; then
+    echo ""
+    echo "No new commits (creates new remote branch at current HEAD)."
   fi
   exit 0
 fi
 
-if [[ "$AHEAD" -eq 0 ]]; then
+if [[ "$REMOTE_EXISTS" -eq 1 && "$AHEAD" -eq 0 ]]; then
   echo "# Git Push"
   echo ""
   echo "Branch \`$CURRENT_BRANCH\` is already up to date with \`$REMOTE_REF\`. Nothing to push."
   exit 0
 fi
 
+PUSH_ARGS=()
+if [[ -n "$FORCE_FLAG" ]]; then
+  PUSH_ARGS+=("$FORCE_FLAG")
+fi
+if [[ "$REMOTE_EXISTS" -eq 0 ]]; then
+  PUSH_ARGS+=(-u)
+fi
+PUSH_ARGS+=("$REMOTE" "${CURRENT_BRANCH}:${TARGET_BRANCH}")
+
+git push "${PUSH_ARGS[@]}"
+
+echo ""
 echo "# Git Push Summary"
 echo ""
 echo "| Property | Value |"
 echo "|---|---|"
 echo "| Branch | \`$CURRENT_BRANCH\` |"
 echo "| Destination | \`$REMOTE_REF\` |"
-echo "| Commits Pushed | $AHEAD |"
-echo ""
-echo "**Pushed Commits:**"
-git log "${REMOTE_REF}..HEAD" --oneline | sed 's/^/- /'
-echo ""
-
-PUSH_ARGS=()
-if [[ -n "$FORCE_FLAG" ]]; then
-  PUSH_ARGS+=("$FORCE_FLAG")
+if [[ "$REMOTE_EXISTS" -eq 0 ]]; then
+  echo "| Remote Ref | New remote branch (upstream set with -u) |"
 fi
-PUSH_ARGS+=("$REMOTE" "${CURRENT_BRANCH}:${TARGET_BRANCH}")
-
-git push "${PUSH_ARGS[@]}"
-
+echo "| Commits Pushed | $AHEAD |"
+if [[ -n "$COMMIT_LOG" ]]; then
+  echo ""
+  echo "**Pushed Commits:**"
+  printf '%s\n' "$COMMIT_LOG" | sed 's/^/- /'
+elif [[ "$REMOTE_EXISTS" -eq 0 ]]; then
+  echo ""
+  echo "No new commits (created new remote branch at current HEAD)."
+fi
 echo ""
 echo "Successfully pushed \`$CURRENT_BRANCH\` to \`$REMOTE_REF\`."

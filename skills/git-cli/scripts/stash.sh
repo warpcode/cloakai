@@ -22,7 +22,7 @@ Usage: ./stash.sh [options]
 
 Options:
   --older-than N     Filter candidate stashes older than N days
-  --drop             Drop the candidate stashes (older than N days or all if none specified)
+  --drop             Drop candidate stashes matching --older-than N (requires --older-than)
   --raw, --raw-output Output raw stash list and details
   -h, --help         Show this help message
 USAGE_EOF
@@ -36,12 +36,15 @@ main() {
   local older_than=""
   local drop="no"
   local raw="no"
+  local bad_age_msg="Option --older-than requires a non-negative integer"
+  bad_age_msg+=" without leading zeros."
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --older-than)
-        if [[ $# -lt 2 || -z "$2" ]]; then
-          err "Option --older-than requires a numeric argument."
+        if [[ $# -lt 2 || ! "$2" =~ ^(0|[1-9][0-9]*)$ ]]; then
+          err "${bad_age_msg}"
+          print_usage >&2
           exit 1
         fi
         older_than="$2"
@@ -49,6 +52,11 @@ main() {
         ;;
       --older-than=*)
         older_than="${1#*=}"
+        if [[ ! "${older_than}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+          err "${bad_age_msg}"
+          print_usage >&2
+          exit 1
+        fi
         shift
         ;;
       --drop)
@@ -70,6 +78,12 @@ main() {
         ;;
     esac
   done
+
+  if [[ "${drop}" == "yes" && -z "${older_than}" ]]; then
+    err "Option --drop requires --older-than N."
+    print_usage >&2
+    exit 1
+  fi
 
   # Check git is installed
   if ! command -v git >/dev/null 2>&1; then
@@ -116,7 +130,7 @@ main() {
   if [[ -n "${older_than}" ]]; then
     local now cutoff
     now="$(date +%s)"
-    cutoff=$(( now - older_than * 86400 ))
+    cutoff=$(( now - 10#${older_than} * 86400 ))
 
     echo "## Stashes older than ${older_than} days"
     echo ""

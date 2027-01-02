@@ -65,7 +65,7 @@ Everyday Git commands an AI agent uses, grouped by workflow. Format output as: d
 | History with graph | `git log --oneline --graph --all -20` | Branch topology |
 | Show a commit | `git show <hash>` | Full diff + metadata |
 | Show commit stat | `git show --stat <hash>` | Files changed summary |
-| Unpushed commits | `git log --oneline origin/main..HEAD` | Commits ahead of remote |
+| Unpushed commits | `git log --oneline @{u}..HEAD` | Commits ahead of remote (requires upstream tracking; otherwise use `git log --oneline HEAD --not --remotes`) |
 | Compare branches | `git diff <b1>..<b2>` | Diff between two refs |
 | Who changed a line | `git blame <file>` | Per-line attribution |
 
