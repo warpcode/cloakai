@@ -25,7 +25,7 @@ Usage: ./worktrees.sh [options]
 Options:
   --create <branch>  Create isolated worktree for branch and merge base ref
   --base <ref>       Base ref to merge during --create (dynamically detected if omitted)
-  --path <dir>       Custom directory path for --create (default: /tmp/wt-<branch>-<pid>)
+  --path <dir>       Custom directory path for --create (default: ${TMPDIR:-/tmp}/wt-<branch>.XXXXXX)
   --no-fetch         Skip remote fetch during --create
   --remove <path>    Remove the specified worktree path (git worktree remove)
   --prune            Prune stale worktree administrative data (git worktree prune)
@@ -155,16 +155,28 @@ main() {
   while (( i < ${#args[@]} )); do
     case "${args[$i]}" in
       --create)
+        if (( i + 1 >= ${#args[@]} )) || [[ -z "${args[$((i + 1))]}" || "${args[$((i + 1))]}" == -* ]]; then
+          err "Option ${args[$i]} requires a value."
+          exit 1
+        fi
         action="--create"
-        create_branch="${args[$((i + 1))]:-}"
+        create_branch="${args[$((i + 1))]}"
         (( i += 2 ))
         ;;
       --base)
-        base_ref="${args[$((i + 1))]:-}"
+        if (( i + 1 >= ${#args[@]} )) || [[ -z "${args[$((i + 1))]}" || "${args[$((i + 1))]}" == -* ]]; then
+          err "Option ${args[$i]} requires a value."
+          exit 1
+        fi
+        base_ref="${args[$((i + 1))]}"
         (( i += 2 ))
         ;;
       --path)
-        target_path="${args[$((i + 1))]:-}"
+        if (( i + 1 >= ${#args[@]} )) || [[ -z "${args[$((i + 1))]}" || "${args[$((i + 1))]}" == -* ]]; then
+          err "Option ${args[$i]} requires a value."
+          exit 1
+        fi
+        target_path="${args[$((i + 1))]}"
         (( i += 2 ))
         ;;
       --no-fetch)
@@ -172,8 +184,12 @@ main() {
         (( i += 1 ))
         ;;
       --remove)
+        if (( i + 1 >= ${#args[@]} )) || [[ -z "${args[$((i + 1))]}" || "${args[$((i + 1))]}" == -* ]]; then
+          err "Option ${args[$i]} requires a value."
+          exit 1
+        fi
         action="--remove"
-        target="${args[$((i + 1))]:-}"
+        target="${args[$((i + 1))]}"
         (( i += 2 ))
         ;;
       --prune)
@@ -185,7 +201,11 @@ main() {
         (( i += 1 ))
         ;;
       -C|--repo)
-        repo_dir="${args[$((i + 1))]:-}"
+        if (( i + 1 >= ${#args[@]} )) || [[ -z "${args[$((i + 1))]}" || "${args[$((i + 1))]}" == -* ]]; then
+          err "Option ${args[$i]} requires a value."
+          exit 1
+        fi
+        repo_dir="${args[$((i + 1))]}"
         (( i += 2 ))
         ;;
       -h|--help)
@@ -223,18 +243,22 @@ main() {
 
   if [[ "${action}" == "--create" ]]; then
     if [[ -z "${base_ref}" ]]; then
-      for candidate in origin/main origin/master main master; do
-        if git rev-parse --verify -q "$candidate" >/dev/null; then
-          base_ref="$candidate"
-          break
-        fi
-      done
-      if [[ -z "${base_ref}" ]]; then
-        local head_ref
-        head_ref="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-        if [[ -n "${head_ref}" ]]; then
+      local head_ref
+      head_ref="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+      if [[ -n "${head_ref}" ]]; then
+        if git rev-parse --verify -q "${head_ref}" >/dev/null; then
+          base_ref="${head_ref}"
+        elif git rev-parse --verify -q "${head_ref#origin/}" >/dev/null; then
           base_ref="${head_ref#origin/}"
         fi
+      fi
+      if [[ -z "${base_ref}" ]]; then
+        for candidate in origin/main origin/master main master; do
+          if git rev-parse --verify -q "$candidate" >/dev/null; then
+            base_ref="$candidate"
+            break
+          fi
+        done
       fi
       if [[ -z "${base_ref}" ]]; then
         err "Could not determine base ref; pass --base <ref>."

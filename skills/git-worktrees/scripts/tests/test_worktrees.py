@@ -241,6 +241,42 @@ class TestWorktreesScript(unittest.TestCase):
         self.assertIn("Not inside a git work tree", res.stderr)
         self.assertIn("Specify a repository path with -C <dir> or --repo <dir>", res.stderr)
 
+    def test_create_prefers_origin_head_over_legacy_master(self):
+        origin_bare = os.path.join(self.tmpdir, "origin-dev.git")
+        subprocess.run(
+            ["git", "init", "-q", "--bare", "--initial-branch=develop", origin_bare],
+            check=True,
+        )
+        repo = os.path.join(self.tmpdir, "repo-dev")
+        subprocess.run(["git", "init", "-q", "-b", "master", repo], check=True)
+        self.git("config", "user.name", "Test User", cwd=repo)
+        self.git("config", "user.email", "test@example.com", cwd=repo)
+        self.git("remote", "add", "origin", origin_bare, cwd=repo)
+        with open(os.path.join(repo, "README.md"), "w", encoding="utf-8") as f:
+            f.write("base\n")
+        self.git("add", "README.md", cwd=repo)
+        self.git("commit", "-q", "-m", "base", cwd=repo)
+        self.git("checkout", "-q", "-b", "develop", cwd=repo)
+        with open(os.path.join(repo, "develop.txt"), "w", encoding="utf-8") as f:
+            f.write("develop branch\n")
+        self.git("add", "develop.txt", cwd=repo)
+        self.git("commit", "-q", "-m", "develop commit", cwd=repo)
+        self.git("push", "-q", "-u", "origin", "develop", cwd=repo)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop", cwd=repo)
+        self.git("checkout", "-q", "master", cwd=repo)
+
+        wt_path = os.path.join(self.tmpdir, "wt-origin-head")
+        res = self.run_script("--create", "feat/from-head", "--path", wt_path, "--no-fetch", cwd=repo)
+        self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
+        self.assertIn("origin/develop", res.stdout)
+        self.assertTrue(os.path.exists(os.path.join(wt_path, "develop.txt")))
+
+    def test_missing_option_values_fail(self):
+        for flag in ("--remove", "--base", "--create", "--path", "--repo"):
+            res = self.run_script(flag)
+            self.assertNotEqual(res.returncode, 0, msg=f"Expected failure for {flag}")
+            self.assertIn("requires a value", res.stderr, msg=f"flag={flag} stderr={res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
