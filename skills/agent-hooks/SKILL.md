@@ -84,7 +84,7 @@ Structural guide for deterministic lifecycle hooks: discovery paths, event maps,
 - **Workspace trust required**: project `.codex/` hooks are ignored in untrusted workspaces.
 - `.codex/hooks.json` (flat handler objects under event arrays) or `.codex/config.toml` `[hooks]`.
 - `PreToolUse`: exit `0` + `{"allow": true|false, "reason": "..."}`, or exit `2` hard block.
-- `UserPromptSubmit`: plain stdout or `additionalContext` JSON (trusted workspaces only).
+- `UserPromptSubmit`: plain stdout appended to prompt context (or Claude-compatible `{"hookSpecificOutput": {"additionalContext": "..."}}` JSON), trusted workspaces only. Note: `@templates/hooks/rule-injector.sh` emits `hookSpecificOutput.additionalContext` JSON for Claude/Copilot; adapt it to print plain stdout if targeting Codex plain-text injection.
 
 ### Cursor
 - Docs: <https://cursor.com/docs/agent-customization/hooks>
@@ -158,4 +158,14 @@ flowchart TD
 
 - Re-verify platform hook event names, config paths, and stdin/stdout schemas when any supported harness ships breaking changes.
 - Run `bash -n` and `shellcheck` on `@templates/hooks/rule-injector.sh` after editing it.
-- Re-validate `evals/skills/agent-hooks/evals.json` with `python3 scripts/evals.py evals/skills/agent-hooks/evals.json --mode schema` after edits.
+- Re-validate `evals/skills/agent-hooks/evals.json` with `python3 scripts/evals.py evals/skills/agent-hooks/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`) after edits.
+
+## References
+
+- **Claude Code**: [Hooks reference](https://code.claude.com/docs/en/hooks#hooks-reference) (verified 2027-01-02)
+- **VS Code / GitHub Copilot**: [Hooks docs](https://code.visualstudio.com/docs/agent-customization/hooks) (verified 2027-01-02)
+- **Google Antigravity**: [Hooks docs](https://antigravity.google/docs/hooks/) (verified 2027-01-02)
+- **OpenCode**: [Plugins docs](https://opencode.ai/docs/plugins/) (verified 2027-01-02)
+- **OpenAI Codex / ChatGPT**: [Agent configuration & rules](https://learn.chatgpt.com/docs/agent-configuration/rules) (verified 2027-01-02)
+- **Cursor**: [Hooks docs](https://cursor.com/docs/agent-customization/hooks) (verified 2027-01-02)
+- **Nous Hermes Agent**: [Lifecycle hooks docs](https://hermes-agent.nousresearch.com/docs/developer-guide/lifecycle-hooks) (verified 2027-01-02)
