@@ -17,13 +17,23 @@ err() {
   echo "[$(date +'%Y-%m-%dT%H:%M:%S%z')]: $*" >&2
 }
 
+print_usage() {
+  cat <<'USAGE_EOF'
+Usage: merge_state.sh [--raw|--raw-output] [-h|--help]
+
+Options:
+  --raw, --raw-output  Output raw git status --porcelain=v2
+  -h, --help           Show this help message and exit
+USAGE_EOF
+}
+
 #######################################
 # Get the git dir (handles worktrees).
 # Outputs:
-#   Path to the git metadata directory.
+#   Path to the git metadata directory, or empty string if not in a repo.
 #######################################
 get_git_dir() {
-  git rev-parse --git-dir 2>/dev/null
+  git rev-parse --git-dir 2>/dev/null || true
 }
 
 #######################################
@@ -86,6 +96,25 @@ print_recovery() {
 # Entry point. Prints the operation-state report.
 #######################################
 main() {
+  local raw_output=false
+  local arg
+  for arg in "$@"; do
+    case "${arg}" in
+      --raw|--raw-output)
+        raw_output=true
+        ;;
+      -h|--help)
+        print_usage
+        return 0
+        ;;
+      *)
+        err "Unknown argument: ${arg}"
+        print_usage >&2
+        exit 1
+        ;;
+    esac
+  done
+
   local git_dir op
   git_dir="$(get_git_dir)"
   if [[ -z "${git_dir}" ]]; then
@@ -93,18 +122,10 @@ main() {
     exit 1
   fi
 
-  for arg in "$@"; do
-    case "${arg}" in
-      --raw|--raw-output)
-        git status --porcelain=v2
-        return 0
-        ;;
-      -h|--help)
-        echo "Usage: $0 [--raw|--raw-output]"
-        return 0
-        ;;
-    esac
-  done
+  if [[ "${raw_output}" == "true" ]]; then
+    git status --porcelain=v2
+    return 0
+  fi
 
   op="$(detect_operation "${git_dir}")"
 
