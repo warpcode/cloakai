@@ -45,6 +45,11 @@
       "query": "Review this staged diff for security issues",
       "should_trigger": false,
       "expected_skill": "code-security-audit"
+    },
+    {
+      "query": "Audit my working tree and tell me which files to stage before running git commit",
+      "should_trigger": false,
+      "expected_skill": "git-commit"
     }
   ],
   "evals": [
