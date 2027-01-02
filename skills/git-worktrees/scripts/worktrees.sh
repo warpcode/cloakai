@@ -25,7 +25,8 @@ Usage: ./worktrees.sh [options]
 Options:
   --create <branch>  Create isolated worktree for branch and merge base ref
   --base <ref>       Base ref to merge during --create (dynamically detected if omitted)
-  --path <dir>       Custom directory path for --create (default: /tmp/wt-<branch>-<pid>)
+  --path <dir>       Custom directory for --create
+                     (default: ${TMPDIR:-/tmp}/wt-<slug>.XXXXXX)
   --no-fetch         Skip remote fetch during --create
   --remove <path>    Remove the specified worktree path (git worktree remove)
   --prune            Prune stale worktree administrative data (git worktree prune)
@@ -43,6 +44,7 @@ create_worktree() {
   local base="$2"
   local target_dir="$3"
   local do_fetch="$4"
+  local base_fetched="${5:-no}"
 
   if [[ -z "${branch}" ]]; then
     err "Branch name required for --create."
@@ -51,8 +53,10 @@ create_worktree() {
 
   if [[ "${do_fetch}" == "yes" ]] && git remote | grep -q "^origin$"; then
     git fetch origin "${branch}" 2>/dev/null || true
-    local base_remote="${base#origin/}"
-    git fetch origin "${base_remote}" 2>/dev/null || true
+    if [[ "${base_fetched}" != "yes" ]]; then
+      local base_remote="${base#origin/}"
+      git fetch origin "${base_remote}" 2>/dev/null || true
+    fi
   fi
 
   if [[ -z "${target_dir}" ]]; then
@@ -70,11 +74,15 @@ create_worktree() {
   local out=""
   local add_status=0
   if git rev-parse --verify --quiet "refs/heads/${branch}" >/dev/null; then
-    out="$(git worktree add "${target_dir}" "${branch}" 2>&1)" || add_status=$?
-  elif git rev-parse --verify --quiet "refs/remotes/origin/${branch}" >/dev/null; then
-    out="$(git worktree add "${target_dir}" -b "${branch}" "origin/${branch}" 2>&1)" || add_status=$?
+    out="$(git worktree add -- "${target_dir}" "${branch}" 2>&1)" \
+      || add_status=$?
+  elif git rev-parse --verify --quiet "refs/remotes/origin/${branch}" \
+    >/dev/null; then
+    out="$(git worktree add -b "${branch}" -- "${target_dir}" \
+      "origin/${branch}" 2>&1)" || add_status=$?
   else
-    out="$(git worktree add "${target_dir}" -b "${branch}" "${base}" 2>&1)" || add_status=$?
+    out="$(git worktree add -b "${branch}" -- "${target_dir}" \
+      "${base}" 2>&1)" || add_status=$?
   fi
 
   if [[ ${add_status} -ne 0 ]]; then
@@ -135,6 +143,60 @@ get_stale_worktrees() {
   fi
 }
 
+#######################################
+# Validate a required ref option value (rejects empty or leading '-').
+# Arguments:
+#   $1 - Option name.
+#   $2 - Has-next flag ("yes" or "no").
+#   $3 - Candidate value.
+#######################################
+require_ref_value() {
+  local flag="$1"
+  local has_next="$2"
+  local val="$3"
+  if [[ "${has_next}" != "yes" || -z "${val}" ]]; then
+    err "Option ${flag} requires a value."
+    exit 1
+  fi
+  if [[ "${val}" == -* ]]; then
+    err "Option ${flag} value cannot start with '-': ${val}"
+    exit 1
+  fi
+}
+
+#######################################
+# Validate a required filesystem path option value (allows leading '-').
+# Arguments:
+#   $1 - Option name.
+#   $2 - Has-next flag ("yes" or "no").
+#   $3 - Candidate value.
+#######################################
+require_path_value() {
+  local flag="$1"
+  local has_next="$2"
+  local val="$3"
+  if [[ "${has_next}" != "yes" || -z "${val}" ]]; then
+    err "Option ${flag} requires a value."
+    exit 1
+  fi
+}
+
+#######################################
+# Normalize a relative path starting with '-' by prefixing './'.
+# Arguments:
+#   $1 - Filesystem path.
+# Outputs:
+#   Normalized path.
+#######################################
+normalize_path() {
+  local val="$1"
+  if [[ "${val}" == -* ]]; then
+    echo "./${val}"
+  else
+    echo "${val}"
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
@@ -152,19 +214,30 @@ main() {
 
   local args=("$@")
   local i=0
+  local has_next="no"
+  local next_val=""
   while (( i < ${#args[@]} )); do
+    has_next="no"
+    next_val=""
+    if (( i + 1 < ${#args[@]} )); then
+      has_next="yes"
+      next_val="${args[$((i + 1))]}"
+    fi
     case "${args[$i]}" in
       --create)
+        require_ref_value "${args[$i]}" "${has_next}" "${next_val}"
         action="--create"
-        create_branch="${args[$((i + 1))]:-}"
+        create_branch="${next_val}"
         (( i += 2 ))
         ;;
       --base)
-        base_ref="${args[$((i + 1))]:-}"
+        require_ref_value "${args[$i]}" "${has_next}" "${next_val}"
+        base_ref="${next_val}"
         (( i += 2 ))
         ;;
       --path)
-        target_path="${args[$((i + 1))]:-}"
+        require_path_value "${args[$i]}" "${has_next}" "${next_val}"
+        target_path="$(normalize_path "${next_val}")"
         (( i += 2 ))
         ;;
       --no-fetch)
@@ -172,8 +245,9 @@ main() {
         (( i += 1 ))
         ;;
       --remove)
+        require_path_value "${args[$i]}" "${has_next}" "${next_val}"
         action="--remove"
-        target="${args[$((i + 1))]:-}"
+        target="$(normalize_path "${next_val}")"
         (( i += 2 ))
         ;;
       --prune)
@@ -185,7 +259,8 @@ main() {
         (( i += 1 ))
         ;;
       -C|--repo)
-        repo_dir="${args[$((i + 1))]:-}"
+        require_path_value "${args[$i]}" "${has_next}" "${next_val}"
+        repo_dir="$(normalize_path "${next_val}")"
         (( i += 2 ))
         ;;
       -h|--help)
@@ -212,7 +287,7 @@ main() {
       err "Repository directory does not exist: ${repo_dir}"
       exit 1
     fi
-    cd "${repo_dir}"
+    CDPATH="" cd -- "${repo_dir}"
   fi
 
   # Ensure execution inside a git repository
@@ -222,26 +297,47 @@ main() {
   fi
 
   if [[ "${action}" == "--create" ]]; then
+    local base_fetched="no"
     if [[ -z "${base_ref}" ]]; then
-      for candidate in origin/main origin/master main master; do
-        if git rev-parse --verify -q "$candidate" >/dev/null; then
-          base_ref="$candidate"
-          break
+      local head_ref=""
+      local has_origin="no"
+      if git remote | grep -q "^origin$"; then
+        has_origin="yes"
+      fi
+      head_ref="$(git symbolic-ref --short refs/remotes/origin/HEAD \
+        2>/dev/null || true)"
+      if [[ -n "${head_ref}" ]]; then
+        local head_branch="${head_ref#origin/}"
+        if [[ "${do_fetch}" == "yes" && "${has_origin}" == "yes" ]]; then
+          git fetch origin "${head_branch}" 2>/dev/null || true
         fi
-      done
+        if git rev-parse --verify -q \
+          "refs/remotes/${head_ref}^{commit}" >/dev/null; then
+          base_ref="${head_ref}"
+          if [[ "${do_fetch}" == "yes" && "${has_origin}" == "yes" ]]; then
+            base_fetched="yes"
+          fi
+        elif [[ "${do_fetch}" == "no" || "${has_origin}" == "no" ]] \
+          && git rev-parse --verify -q \
+            "refs/heads/${head_branch}^{commit}" >/dev/null; then
+          base_ref="${head_branch}"
+        fi
+      fi
       if [[ -z "${base_ref}" ]]; then
-        local head_ref
-        head_ref="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || true)"
-        if [[ -n "${head_ref}" ]]; then
-          base_ref="${head_ref#origin/}"
-        fi
+        for candidate in origin/main origin/master main master; do
+          if git rev-parse --verify -q "$candidate" >/dev/null; then
+            base_ref="$candidate"
+            break
+          fi
+        done
       fi
       if [[ -z "${base_ref}" ]]; then
         err "Could not determine base ref; pass --base <ref>."
         exit 1
       fi
     fi
-    create_worktree "${create_branch}" "${base_ref}" "${target_path}" "${do_fetch}"
+    create_worktree "${create_branch}" "${base_ref}" \
+      "${target_path}" "${do_fetch}" "${base_fetched}"
   fi
 
   if [[ "${raw}" == "yes" ]]; then
@@ -261,7 +357,7 @@ main() {
     echo "## Remove worktree: ${target}"
     echo ""
     local rm_exit=0
-    git worktree remove "${target}" 2>&1 | sed 's/^/  /' || rm_exit=$?
+    git worktree remove -- "${target}" 2>&1 | sed 's/^/  /' || rm_exit=$?
     if [[ "${prune}" == "yes" ]]; then
       git worktree prune 2>&1 | sed 's/^/  /' || true
     fi

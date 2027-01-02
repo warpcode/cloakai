@@ -9,12 +9,20 @@ disable-slash-command: true
 
 Produce predictable, verifiable summaries using nine strict output modes. **Never "just summarise"**: every output MUST conform to one mode below and begin with `Mode: <mode>`.
 
+## When to Use
+
+- Use when summarising documents, threads, transcripts, PR diffs, incident logs, multi-doc context bundles, redlines, or research papers across the nine output modes below.
+- Do NOT use for prose rewriting or de-AI editing — route to `natural-writing`.
+- Do NOT use for drafting new workplace documents, emails, or statements — route to `document-authoring`.
+- Do NOT use for authoring a new ADR/MADR — route to `project-management`.
+- Do NOT use for full bug or security code reviews — route to `code-review` (workflow) or `code-engineering` (rubrics).
+
 ## Mode Selection
 
 | Mode | Source signals (used for inference) | Audience / Intent | Mandatory Output |
 |---|---|---|---|
 | `brief` | Any source with no stronger signal (articles, docs, emails, posts) — **the default** | Quick orientation | One-line TL;DR, 2–4 sentence summary, optional detail bullets |
-| `executive` | Board update, strategy doc, quarterly report; request names a VP, board, or stakeholder | Stakeholder / PM briefing | 3–5 bullets, bottom-line impact, decisions needed |
+| `executive` | Board update, strategy doc, quarterly report; request names a VP, board, or stakeholder | Stakeholder / PM briefing | 3–5 bullets (fewer if < 3 distinct facts), bottom-line impact, decisions needed |
 | `action` | Meeting transcript, standup notes, email thread with assigned tasks; request asks for "actions", "todos", "follow-ups" | Tracking follow-ups | Owners, deliverables, deadlines, and blockers only |
 | `technical` | PR diff, RFC, design doc, technical specification, commit log | Engineering review | Architecture changes, breaking changes, dependencies, and edge cases |
 | `incident` | Alert log, outage transcript, Slack war-room export, post-mortem draft | Incident review / handoff | Chronological timeline, root cause, blast radius, and mitigation |
@@ -65,13 +73,13 @@ Mode: executive
 - [Key point 1 — concrete fact or outcome]
 - [Key point 2 — concrete fact or outcome]
 - [Key point 3 — concrete fact or outcome]
-(3–5 bullets total; no more, no fewer)
+(3–5 bullets; fewer only if the source has < 3 distinct facts — note why)
 
 **Bottom-line impact**: [Cost, schedule, revenue, risk, or customer effect, or `[UNSTATED]`.]
 **Decisions needed**: [Specific decision(s), decision owner, and deadline — or `None stated`.]
 ```
 
-- Strictly 3–5 lead bullets. Combine minor points rather than exceeding 5; do not pad below 3 if the source genuinely has fewer facts (note why instead).
+- Target 3–5 lead bullets. Combine minor points rather than exceeding 5; do not pad below 3 if the source genuinely has fewer facts (note why instead).
 - Lead with outcomes and risk, not process chronology.
 - Exclude implementation internals, code snippets, and meeting banter unless they directly change risk, cost, or schedule.
 
@@ -171,7 +179,7 @@ Mode: decision
 **Dissent / open points**: [Attributed objections and unresolved questions — or `None stated`]
 ```
 
-- Summarise a decision already discussed in the source; authoring a new ADR/MADR belongs to the `project-management` skill.
+- Summarise a decision already discussed in the source; authoring a new ADR/MADR belongs to `project-management` (sibling skill).
 - Never invent rejection reasons or pros/cons; write `[UNSTATED]` where the source gives none.
 - If no decision was reached, set **Decision** to `Not yet decided`, **Status** to `Proposed` or `Deferred`, and still list the options.
 - Keep attributed dissent even when it lost; it is part of the audit trail.
@@ -224,3 +232,8 @@ Mode: research
 - **Evidence strength** is your assessment; base it only on stated features of the work and say which features drove the rating.
 - Separate author-stated limitations from `[Inferred limitation]` entries.
 - For multiple sources, repeat **Findings** and **Citation** per source with attribution, then add **Agreement / conflict** noting where sources agree or disagree.
+
+## Maintenance Guide
+
+- Keep the nine mode templates, source signals, and `evals/skills/summariser/evals.json` aligned whenever a mode is added or modified.
+- Re-validate `evals/skills/summariser/evals.json` with `python3 scripts/evals.py evals/skills/summariser/evals.json` (and `--mode triggers`) after edits.
