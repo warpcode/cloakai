@@ -129,7 +129,7 @@ Canonical pattern for enforcing path-scoped instructions and hard guardrails on 
 
 Inspect modified/staged/untracked files from git, match YAML frontmatter globs (`applyTo` / `globs` / `paths`) across `.github/instructions`, `.agents/rules`, and `.claude/rules`, and emit matching rule markdown as structured context JSON.
 
-- **Reusable script**: `@templates/hooks/rule-injector.sh` (do not copy inline — adapt directly).
+- **Reusable script**: `@templates/hooks/rule-injector.sh` with companion `@templates/hooks/rule_injector.py` (do not copy inline — adapt directly).
 
 | Platform | Config File | Event | Injection Format |
 |---|---|---|---|
@@ -157,7 +157,7 @@ flowchart TD
 ## Maintenance Guide
 
 - Re-verify platform hook event names, config paths, and stdin/stdout schemas when any supported harness ships breaking changes.
-- Run `bash -n` and `shellcheck` on `@templates/hooks/rule-injector.sh` after editing it.
+- Run `bash -n` and `shellcheck` on `@templates/hooks/rule-injector.sh`, and run `python3 -m unittest discover -s skills/agent-hooks/templates/hooks/tests -v` after editing `@templates/hooks/rule_injector.py`.
 - Re-validate `evals/skills/agent-hooks/evals.json` with `python3 scripts/evals.py evals/skills/agent-hooks/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`) after edits.
 
 ## References
