@@ -40,8 +40,8 @@ main() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --older-than)
-        if [[ $# -lt 2 || ! "$2" =~ ^[0-9]+$ ]]; then
-          err "Option --older-than requires a non-negative integer."
+        if [[ $# -lt 2 || ! "$2" =~ ^(0|[1-9][0-9]*)$ ]]; then
+          err "Option --older-than requires a non-negative integer without leading zeros."
           exit 1
         fi
         older_than="$2"
@@ -49,8 +49,8 @@ main() {
         ;;
       --older-than=*)
         older_than="${1#*=}"
-        if [[ ! "${older_than}" =~ ^[0-9]+$ ]]; then
-          err "Option --older-than requires a non-negative integer."
+        if [[ ! "${older_than}" =~ ^(0|[1-9][0-9]*)$ ]]; then
+          err "Option --older-than requires a non-negative integer without leading zeros."
           exit 1
         fi
         shift
@@ -125,7 +125,7 @@ main() {
   if [[ -n "${older_than}" ]]; then
     local now cutoff
     now="$(date +%s)"
-    cutoff=$(( now - older_than * 86400 ))
+    cutoff=$(( now - 10#${older_than} * 86400 ))
 
     echo "## Stashes older than ${older_than} days"
     echo ""

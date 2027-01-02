@@ -90,10 +90,20 @@ main() {
       --commits)
         if [[ $# -lt 2 || ! "$2" =~ ^[1-9][0-9]*$ ]]; then
           err "Option --commits requires a positive integer."
+          echo "Usage: $0 [--commits N] [--raw|--raw-output]" >&2
           exit 1
         fi
         commit_count="$2"
         shift 2
+        ;;
+      --commits=*)
+        commit_count="${1#*=}"
+        if [[ ! "${commit_count}" =~ ^[1-9][0-9]*$ ]]; then
+          err "Option --commits requires a positive integer."
+          echo "Usage: $0 [--commits N] [--raw|--raw-output]" >&2
+          exit 1
+        fi
+        shift
         ;;
       -h|--help)
         echo "Usage: $0 [--commits N] [--raw|--raw-output]"

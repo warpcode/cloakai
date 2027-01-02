@@ -36,7 +36,7 @@ Design notes:
   matching "^Binary files .* differ$"), not from a numstat marker.
 
 Usage:
-    ./git-diff-triage.py [--threshold N] [--raw] [-- <git diff args...>]
+    ./git-diff-triage.py [--threshold N] [--raw|--raw-output] [-- <git diff args...>]
 
 Any args after `--` are appended to the default flag set below, so you
 can add a revision range / pathspec, or override a default (e.g. pass
