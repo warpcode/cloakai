@@ -7,7 +7,14 @@ disable-slash-command: true
 
 # Lifecycle Hook Structure
 
-Structural guide for deterministic lifecycle hooks: discovery paths, event maps, platform contracts, handler schemas, and code templates. Hooks provide **deterministic lifecycle gates, command blockers, auto-formatters, and dynamic context injectors**. Rules *guide* probabilistically via prompt context; hooks *enforce* via code — pair both when a hard binary gate is required. See `../agent-skills/SKILL.md`.
+Structural guide for deterministic lifecycle hooks: discovery paths, event maps, platform contracts, handler schemas, and code templates. Hooks provide **deterministic lifecycle gates, command blockers, auto-formatters, and dynamic context injectors**. Rules *guide* probabilistically via prompt context; hooks *enforce* via code — pair both when a hard binary gate is required. For container selection see `../agent-skills/SKILL.md#artifact-decision-matrix`; for prompt body craft see `../agent-prompts/SKILL.md`.
+
+## When to Use
+
+- Use when creating, validating, or debugging deterministic lifecycle hooks (`hooks.json`, `.claude/settings.json`, `.github/hooks/*.json`, `.opencode/plugins/*.ts`).
+- Use when blocking dangerous tool calls, running post-edit formatters, or dynamically injecting path-scoped rules.
+- Do NOT use for persistent prompt-only rule files — route to `agent-rules`.
+- Do NOT use for on-demand multi-file skill packages — route to `agent-skills`.
 
 ## Discovery Matrix
 
@@ -74,8 +81,10 @@ Structural guide for deterministic lifecycle hooks: discovery paths, event maps,
 
 ### OpenAI Codex / ChatGPT
 - Docs: <https://learn.chatgpt.com/docs/agent-configuration/rules>
+- **Workspace trust required**: project `.codex/` hooks are ignored in untrusted workspaces.
 - `.codex/hooks.json` (flat handler objects under event arrays) or `.codex/config.toml` `[hooks]`.
 - `PreToolUse`: exit `0` + `{"allow": true|false, "reason": "..."}`, or exit `2` hard block.
+- `UserPromptSubmit`: plain stdout appended to prompt context (or Claude-compatible `{"hookSpecificOutput": {"additionalContext": "..."}}` JSON), trusted workspaces only. Note: `@templates/hooks/rule-injector.sh` emits `hookSpecificOutput.additionalContext` JSON for Claude/Copilot; adapt it to print plain stdout if targeting Codex plain-text injection.
 
 ### Cursor
 - Docs: <https://cursor.com/docs/agent-customization/hooks>
@@ -114,13 +123,13 @@ Structural guide for deterministic lifecycle hooks: discovery paths, event maps,
 
 ## Simulating Path-Scoped Rules & Guardrails
 
-Canonical pattern for enforcing path-scoped instructions and hard guardrails on platforms without native frontmatter glob engines (e.g. Codex, OpenCode) or when prompt rules alone are not reliable enough.
+Canonical pattern for enforcing path-scoped instructions and hard guardrails on platforms without native frontmatter glob engines (e.g. Codex, OpenCode) or when prompt rules alone are not reliable enough. For native rule frontmatter dialects, see `../agent-rules/SKILL.md`.
 
 ### Pattern 1: Dynamic Path-Scoped Rule Injection
 
 Inspect modified/staged/untracked files from git, match YAML frontmatter globs (`applyTo` / `globs` / `paths`) across `.github/instructions`, `.agents/rules`, and `.claude/rules`, and emit matching rule markdown as structured context JSON.
 
-- **Reusable script**: `@templates/hooks/rule-injector.sh` (do not copy inline — adapt directly).
+- **Reusable script**: `@templates/hooks/rule-injector.sh` with companion `@templates/hooks/rule_injector.py` (keep both files in the same directory; requires only `python3` standard library modules with zero external dependencies — do not copy inline, adapt directly).
 
 | Platform | Config File | Event | Injection Format |
 |---|---|---|---|
@@ -144,3 +153,19 @@ flowchart TD
 - **OpenCode TypeScript plugin**: adapt `@templates/hooks/opencode-guard-plugin.ts` (`@opencode-ai/plugin` `tool.execute.before`, throwing `Error` to abort).
 - **Claude / Copilot / Codex / Antigravity**: attach a fast fail-closed script to `PreToolUse` returning exit `2` with the policy reason on `stderr` (or platform deny JSON — see Platform Contracts above).
 - Never use exit `1` expecting a deterministic block; standard block status across Claude, Copilot, Antigravity, Codex, and Cursor is **exit `2`** (or explicit JSON `deny` / `allow: false`).
+
+## Maintenance Guide
+
+- Re-verify platform hook event names, config paths, and stdin/stdout schemas when any supported harness ships breaking changes.
+- Run `bash -n` and `shellcheck` on `@templates/hooks/rule-injector.sh`, and run `python3 -m unittest discover -s skills/agent-hooks/templates/hooks/tests -v` after editing `@templates/hooks/rule_injector.py`.
+- Re-validate `evals/skills/agent-hooks/evals.json` with `python3 scripts/evals.py evals/skills/agent-hooks/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`) after edits.
+
+## References
+
+- **Claude Code**: [Hooks reference](https://code.claude.com/docs/en/hooks#hooks-reference) (verified 2027-01-02)
+- **VS Code / GitHub Copilot**: [Hooks docs](https://code.visualstudio.com/docs/agent-customization/hooks) (verified 2027-01-02)
+- **Google Antigravity**: [Hooks docs](https://antigravity.google/docs/hooks/) (verified 2027-01-02)
+- **OpenCode**: [Plugins docs](https://opencode.ai/docs/plugins/) (verified 2027-01-02)
+- **OpenAI Codex / ChatGPT**: [Agent configuration & rules](https://learn.chatgpt.com/docs/agent-configuration/rules) (verified 2027-01-02)
+- **Cursor**: [Hooks docs](https://cursor.com/docs/agent-customization/hooks) (verified 2027-01-02)
+- **Nous Hermes Agent**: [Lifecycle hooks docs](https://hermes-agent.nousresearch.com/docs/developer-guide/lifecycle-hooks) (verified 2027-01-02)

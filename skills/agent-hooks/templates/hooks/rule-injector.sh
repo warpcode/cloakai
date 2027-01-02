@@ -1,52 +1,44 @@
 #!/usr/bin/env bash
-# rule-injector.sh: Dynamically inspect modified files and inject path-scoped rules
+# rule-injector.sh: Inject path-scoped rules matching modified repository files
 set -euo pipefail
+unset CDPATH
 
-CHANGED_FILES=$(git status --porcelain 2>/dev/null | awk '{print $2}' || true)
-if [ -z "$CHANGED_FILES" ]; then
-  CHANGED_FILES=$(git log -n 1 --name-only --pretty=format: 2>/dev/null || true)
+src="${BASH_SOURCE[0]}"
+while [[ -L "${src}" ]]; do
+  src_dir="$(cd -P "$(dirname "${src}")" && pwd)"
+  link_target="$(readlink "${src}")"
+  if [[ "${link_target}" == /* ]]; then
+    src="${link_target}"
+  else
+    src="${src_dir}/${link_target}"
+  fi
+done
+SCRIPT_DIR="$(cd -P "$(dirname "${src}")" && pwd)"
+
+if ! command -v python3 >/dev/null 2>&1; then
+  echo '{}'
+  exit 0
 fi
 
-INJECTED_RULES=""
-RULE_DIRS=(".github/instructions" ".agents/rules" ".claude/rules")
+REPO_ROOT="$(git rev-parse --show-toplevel 2>/dev/null || true)"
+if [[ -n "${REPO_ROOT}" ]]; then
+  cd "${REPO_ROOT}"
+fi
 
-for DIR in "${RULE_DIRS[@]}"; do
-  [ -d "$DIR" ] || continue
-  for RULE_FILE in "$DIR"/*; do
-    [ -f "$RULE_FILE" ] || continue
+collect_changed() {
+  git diff -z --name-only HEAD 2>/dev/null \
+    || git diff -z --name-only 2>/dev/null || true
+  git diff -z --name-only --cached 2>/dev/null || true
+  git ls-files -z --others --exclude-standard 2>/dev/null || true
+}
 
-    # Extract applyTo, globs, or paths from YAML frontmatter
-    GLOBS=$(awk '/^---$/{c++;next} c==1{if($1 ~ /^(applyTo|globs|paths):/) {sub(/^[^:]*:[[:space:]]*/, ""); print}}' "$RULE_FILE" 2>/dev/null | tr -d '"' | tr ',' ' ' || true)
+tmp_file="$(mktemp)"
+trap 'rm -f "${tmp_file}"' EXIT
+collect_changed >"${tmp_file}"
 
-    if [ -n "$GLOBS" ]; then
-      MATCHED=0
-      for GLOB in $GLOBS; do
-        for FILE in $CHANGED_FILES; do
-          # shellcheck disable=SC2053
-          if [[ "$FILE" == $GLOB ]]; then
-            MATCHED=1
-            break 2
-          fi
-        done
-      done
-      if [ "$MATCHED" -eq 1 ]; then
-        CONTENT=$(awk '/^---$/{c++;next} c>=2' "$RULE_FILE")
-        INJECTED_RULES="${INJECTED_RULES}\n\n[RULE: $(basename "$RULE_FILE")]\n${CONTENT}"
-      fi
-    fi
-  done
-done
-
-if [ -n "$INJECTED_RULES" ]; then
-  if command -v jq >/dev/null 2>&1; then
-    jq -n --arg ctx "$INJECTED_RULES" '{
-      hookSpecificOutput: {
-        additionalContext: ("Active Path Rules:\n" + $ctx)
-      }
-    }'
-  else
-    printf '{"hookSpecificOutput":{"additionalContext":"Active Path Rules:%s"}}\n' "$INJECTED_RULES"
-  fi
+if [[ -s "${tmp_file}" ]]; then
+  python3 "${SCRIPT_DIR}/rule_injector.py" --nul <"${tmp_file}"
 else
-  echo '{}'
+  { git log -n 1 -z --name-only --pretty=format: 2>/dev/null || true; } \
+    | python3 "${SCRIPT_DIR}/rule_injector.py" --nul
 fi
