@@ -170,6 +170,20 @@ class TestScanTells(unittest.TestCase):
             self.assertEqual(res_text.returncode, 0, msg=res_text.stderr)
             self.assertNotIn("Traceback", res_text.stderr)
             self.assertIn("link_residue", res_text.stdout)
+
+            res_stdin = subprocess.run(
+                [sys.executable, SCAN_TELLS_PY, "--json", "-"],
+                input="Claim with residue \u30101\u2020source\u3011.\n".encode("utf-8"),
+                capture_output=True,
+                env=env,
+            )
+            self.assertEqual(res_stdin.returncode, 0, msg=res_stdin.stderr.decode("ascii", errors="replace"))
+            self.assertEqual(res_stdin.stderr, b"")
+            stdin_payload = json.loads(res_stdin.stdout.decode("ascii"))
+            self.assertEqual(
+                stdin_payload["details"],
+                [{"category": "link_residue", "match": "\u30101\u2020", "line": 1}],
+            )
         finally:
             os.unlink(path)
 

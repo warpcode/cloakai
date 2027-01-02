@@ -98,7 +98,10 @@ def main(argv=None):
             raise SystemExit(1) from exc
     else:
         try:
-            text = sys.stdin.read()
+            if hasattr(sys.stdin, "buffer"):
+                text = sys.stdin.buffer.read().decode("utf-8")
+            else:
+                text = sys.stdin.read()
         except UnicodeDecodeError as exc:
             print(f"Error reading stdin: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
