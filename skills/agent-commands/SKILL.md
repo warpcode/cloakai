@@ -81,7 +81,7 @@ Deprecation status and conversion guide for moving legacy standalone command fil
 - **Locations**: Workspace `.opencode/commands/<name>.md`, global `~/.config/opencode/commands/<name>.md`, or `opencode.json` `command` map (`description`, `template`, `agent`, `model`, `subtask`). Project definitions override global on name collisions.
 - **Markdown keys**: `description`, `agent`, `model`, `subtask: true` (isolated child session returning summary only).
 - **Placeholders**: `$ARGUMENTS`, `$1..$n` (**greedy highest positional rule**: highest `$n` consumes position `$n` plus all remaining args; if no placeholders appear, OpenCode auto-appends user args), and `@path` file inclusion.
-- **Pre-execution shell injection**: `!<cmd>` (no backticks). **MUST be read-only inspection only** (e.g. `!git diff --staged`) and **MUST NOT** interpolate unquoted user args (`$ARGUMENTS`, `$1..$n`). Keep `!<cmd>` static and read-only, and consume `$ARGUMENTS` or `$1..$n` in the Markdown prompt body (or pass validated/allowlisted subcommands via a bundled script).
+- **Pre-execution shell injection**: `!<cmd>` (no backticks). **MUST be strictly static and read-only** (e.g. `!git diff --staged`). **MUST NOT** interpolate `$ARGUMENTS` or `$1..$n` (quoted or unquoted) inside `!<cmd>`, because OpenCode substitutes placeholders before shell parsing. Consume user arguments only in the Markdown prompt body (or let the agent invoke a bundled argv-validated script via its tool runner rather than `!<cmd>`).
 
 ### Claude Code Scripted JS Workflows
 - Docs: <https://code.claude.com/docs/en/workflows>
@@ -93,7 +93,7 @@ Deprecation status and conversion guide for moving legacy standalone command fil
 
 - Re-verify harness deprecation status, active command syntax, and upstream documentation links when any supported platform updates its command or workflow format.
 - Keep `../agent-skills/SKILL.md#invocation-control` as the single source of truth for invocation keys rather than copying frontmatter keys here.
-- Re-validate `evals/skills/agent-commands/evals.json` with `python3 scripts/evals.py evals/skills/agent-commands/evals.json --mode schema` after editing this skill.
+- Re-validate `evals/skills/agent-commands/evals.json` with `python3 scripts/evals.py evals/skills/agent-commands/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`) after editing this skill.
 
 ## References
 
