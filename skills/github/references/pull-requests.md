@@ -65,7 +65,7 @@ gh pr edit 42 --add-reviewer github-copilot[bot]
 > Always verify review checks and ruleset invariants first before initiating merge.
 
 ```bash
-# Explicit repository (required — never auto-detected)
+# Explicit repository (required by SKILL.md and --help; script still falls back to gh repo view if omitted)
 bash <skill-dir>/scripts/merge_pull_request.sh --repo <owner/repo> --pull-number 42
 
 # Explicit repository override
