@@ -22,7 +22,7 @@
       "expected_output": "A prompt using explicit Markdown sections, negative constraints, cite-or-abstain grounding, and a rubric output contract.",
       "files": [],
       "assertions": [
-        "Uses explicit Markdown sections (Context, Rules, Task, Output Contract) and negative constraints",
+        "Uses explicit Markdown sections (Context, Rules & Boundaries, Mission & Criteria, Output Contract) and negative constraints",
         "Includes cite-or-abstain",
         "Defines an explicit output contract"
       ]
