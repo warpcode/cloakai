@@ -177,13 +177,18 @@ if [[ -z "$SAFE_NAME" ]]; then
   exit 1
 fi
 WT_BASE="${TMPDIR:-/tmp}"
-WT_BASE="${WT_BASE%/}"
-WT_BASE="${WT_BASE:-/}"
+while [[ "$WT_BASE" == */ && "$WT_BASE" != "/" ]]; do
+  WT_BASE="${WT_BASE%/}"
+done
 if [[ "$WT_BASE" == -* ]]; then
   echo "Error: TMPDIR cannot start with '-': $WT_BASE" >&2
   exit 1
 fi
-WT_PATH="${WT_BASE}/wt-${SAFE_NAME}"
+if [[ "$WT_BASE" == "/" ]]; then
+  WT_PATH="/wt-${SAFE_NAME}"
+else
+  WT_PATH="${WT_BASE}/wt-${SAFE_NAME}"
+fi
 if [[ -L "$WT_PATH" ]]; then
   echo "Error: Refusing to operate on symlink worktree path $WT_PATH." >&2
   exit 1

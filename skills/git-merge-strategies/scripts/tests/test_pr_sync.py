@@ -262,6 +262,56 @@ class TestPrSyncScript(unittest.TestCase):
             self.assertIn(expected, res_bad.stderr, msg=f"args={args} stderr={res_bad.stderr}")
             self.assertIn("Usage:", res_bad.stderr, msg=f"args={args} stderr={res_bad.stderr}")
 
+        res_bad_base = subprocess.run(
+            [PR_SYNC_SH, "--base", "nonexistent-ref", branch],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertNotEqual(res_bad_base.returncode, 0)
+        self.assertIn("does not resolve to a commit", res_bad_base.stderr)
+
+        safe_name = branch.replace("/", "-")
+        env_multi = env.copy()
+        env_multi["TMPDIR"] = custom_tmp + "///"
+        res_multi = subprocess.run(
+            [PR_SYNC_SH, "--abort", branch],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env_multi,
+        )
+        self.assertEqual(res_multi.returncode, 0, msg=res_multi.stderr)
+        self.assertIn(f"No worktree found at {custom_tmp}/wt-{safe_name}.", res_multi.stdout)
+        self.assertNotIn("///wt-", res_multi.stdout)
+        self.assertNotIn("//wt-", res_multi.stdout)
+
+        env_root = env.copy()
+        env_root["TMPDIR"] = "/"
+        res_root = subprocess.run(
+            [PR_SYNC_SH, "--abort", branch],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env_root,
+        )
+        self.assertEqual(res_root.returncode, 0, msg=res_root.stderr)
+        self.assertIn(f"No worktree found at /wt-{safe_name}.", res_root.stdout)
+        self.assertNotIn("//wt-", res_root.stdout)
+
+        env_dash = env.copy()
+        env_dash["TMPDIR"] = "-bad"
+        res_dash = subprocess.run(
+            [PR_SYNC_SH, "--abort", branch],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env_dash,
+        )
+        self.assertNotEqual(res_dash.returncode, 0)
+        self.assertIn("TMPDIR cannot start with '-'", res_dash.stderr)
+
     def test_end_of_options_and_continue_merge_head_behavior(self):
         repo, _ = self._init_repo_with_origin("main")
         branch = f"feat/cont-{os.getpid()}"
