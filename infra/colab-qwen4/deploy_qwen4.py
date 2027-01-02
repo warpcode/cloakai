@@ -314,6 +314,61 @@ def is_server_running(port: int = DEFAULT_REMOTE_PORT) -> bool:
     return _http_ok(f"http://127.0.0.1:{port}/health", timeout=2.0)
 
 
+def _stop_stale_llama_servers(wait_seconds: float = 5.0) -> None:
+    """Terminate leftover llama-server processes when /health is not responding."""
+    me = os.getpid()
+    targets: list[int] = []
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        pid = int(entry.name)
+        if pid == me:
+            continue
+        try:
+            raw = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        parts = [p.decode("utf-8", "replace") for p in raw.split(b"\0") if p]
+        if not parts or Path(parts[0]).name != "llama-server":
+            continue
+        targets.append(pid)
+
+    if not targets:
+        return
+
+    _log(f"Terminating stale llama-server process(es): {targets}")
+    for pid in targets:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+
+    def _alive(pid: int) -> bool:
+        try:
+            state = Path(f"/proc/{pid}/stat").read_text("utf-8", "replace").rsplit(")", 1)[1].split()[0]
+            return state != "Z"
+        except (OSError, IndexError):
+            return False
+
+    deadline = time.monotonic() + wait_seconds
+    remaining = [pid for pid in targets if _alive(pid)]
+    while remaining and time.monotonic() < deadline:
+        time.sleep(0.2)
+        remaining = [pid for pid in remaining if _alive(pid)]
+    for pid in remaining:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    if remaining:
+        _log(f"Force-killed stale llama-server process(es): {remaining}")
+    time.sleep(0.5)
+
+
 def _llama_flags(binary: Path, env: dict[str, str]) -> set[str]:
     p = _run([str(binary), "--help"], env=env, check=False, capture=True, timeout=15)
     return set(re.findall(r"(?<!\w)(--[a-zA-Z0-9-]+|-[a-zA-Z]{1,4})(?=[\s,=]|$)", (p.stdout or "") + (p.stderr or "")))
@@ -334,6 +389,35 @@ def _is_cuda_oom(log_text: str) -> bool:
     )
 
 
+def _is_spec_failure(log_text: str) -> bool:
+    """Detect speculative-decoding setup failures so we can retry without it."""
+    low = log_text.lower()
+    return any(
+        needle in low
+        for needle in (
+            "speculative",
+            "spec-type",
+            "draft-mtp",
+            "draft model",
+            "ngram",
+        )
+    )
+
+
+def _is_colab_connection_lost(line: str) -> bool:
+    """Detect transient/lost Colab runtime connections from `colab exec`."""
+    low = line.lower()
+    return any(
+        marker in low
+        for marker in (
+            "connection was lost",
+            "session appears to be lost",
+            "kernel died before the code finished",
+            "kernel was restarted",
+        )
+    )
+
+
 def _next_oom_fallback(
     n_cpu_moe: int,
     cache_mib: int,
@@ -341,15 +425,14 @@ def _next_oom_fallback(
     parallel: int,
     can_offload_moe: bool,
 ) -> tuple[int, int, int, int] | None:
-    """Next conservative flags after OOM: offload more MoE -> shrink MoE cache -> shrink context."""
+    """Next conservative flags after OOM: offload more MoE, then drop MoE cache.
+
+    Context size and parallel slots are intentionally preserved.
+    """
     if can_offload_moe and n_cpu_moe < 64:
         return min(64, max(8, n_cpu_moe + 8)), 0, ctx, parallel
     if cache_mib > 0:
         return n_cpu_moe, 0, ctx, parallel
-    if ctx > 8192:
-        return n_cpu_moe, cache_mib, max(8192, ctx // 2), parallel
-    if parallel > 1:
-        return n_cpu_moe, cache_mib, ctx, 1
     return None
 
 
@@ -393,61 +476,114 @@ def start_server(
     parallel: int | None = None,
     work_dir: Path = DEFAULT_WORK_DIR,
     ready_timeout: int = 600,
+    load_mode: str = "mmap",
+    moe_cache_warmup: str = "on",
+    spec_types: str = "draft-mtp,ngram-simple",
 ) -> int:
     """Start llama-server detached with hardware-tuned flags and wait for /health.
 
     If CUDA runs out of memory while reserving compute buffers, retry with more
-    MoE layers offloaded to CPU RAM (and progressively smaller caches/context).
+    MoE layers offloaded to CPU RAM while preserving context size and parallelism.
     """
     _, vram_mib, _, _, _ = detect_gpu()
     if vram_mib >= 36000:
-        ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 131072, 0, 0, "q8_0", vram_mib < 60000
+        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 131072, 0, 0, "q8_0", "q8_0", vram_mib < 60000
     elif vram_mib >= 21000:
-        ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 131072, 8, 2048, "q4_0", True
+        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 131072, 8, 2048, "q4_0", "q4_0", True
     elif vram_mib >= 13000:
         n_cpu_moe, cache_mib = T4_CPU_MOE.get(quant, (6, 1024))
-        ctx, ctv, offload_engram = 131072, "q4_0", True
+        ctx, ctk, ctv, offload_engram = 262144, "q4_0", "q4_0", True
     else:
-        ctx, n_cpu_moe, cache_mib, ctv, offload_engram = 32768, 0, 0, "q4_0", True
+        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 32768, 0, 0, "q4_0", "q4_0", True
 
-    effective_parallel = parallel if parallel is not None else (4 if vram_mib >= 13000 else 1)
+    effective_parallel = parallel if parallel is not None else (2 if vram_mib >= 13000 else 1)
     ctx = ctx_size or ctx
+    cpu_threads = max(1, min(6, os.cpu_count() or 6))
 
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = f"{binary.parent}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
+    if moe_cache_warmup == "off":
+        # Filling the GPU MoE cache up front from mmap can add minutes to startup.
+        env["LLAMA_MOE_CACHE_WARMUP"] = "0"
+    else:
+        env.pop("LLAMA_MOE_CACHE_WARMUP", None)
     flags = _llama_flags(binary, env)
     can_offload_moe = "--n-cpu-moe" in flags
+    use_fit = "--moe-cache-fit" in flags
+    spec_type = spec_types if "--spec-type" in flags and spec_types not in ("", "none") else None
 
-    def _build_cmd(n_cpu_moe: int, cache_mib: int, ctx_len: int, n_parallel: int) -> list[str]:
+    def _build_cmd(
+        n_cpu_moe: int,
+        cache_mib: int,
+        ctx_len: int,
+        n_parallel: int,
+        *,
+        fit: bool,
+        spec: str | None,
+    ) -> list[str]:
         cmd = [
             str(binary), "-m", str(model), "--host", "127.0.0.1", "--port", str(port),
-            "-ngl", "99", "--ctx-size", str(ctx_len), "--cache-type-k", "q8_0", "--cache-type-v", ctv,
+            "--ctx-size", str(ctx_len),
+            "--cache-type-k", ctk, "--cache-type-v", ctv,
         ]
-        for opt, val in (("--load-mode", "mmap"), ("--lazy-mode", "on"), ("-fa", "on")):
-            if opt in flags:
-                cmd.extend([opt, val])
+        # --moe-cache-fit needs to pick GPU layer count itself; an explicit
+        # -ngl makes its memory fitting abort.
+        if not fit:
+            cmd.extend(["-ngl", "99"])
+        # mmap keeps startup fast (host experts are not read until needed);
+        # `none` pins/loads the whole model up front, which can add minutes.
+        if "--load-mode" in flags and load_mode != "auto":
+            cmd.extend(["--load-mode", load_mode])
+        if "--lazy-mode" in flags and load_mode != "auto":
+            cmd.extend(["--lazy-mode", "on" if load_mode == "mmap" else "off"])
+        if "-fa" in flags:
+            cmd.extend(["-fa", "on"])
         if "-np" in flags:
             cmd.extend(["-np", str(n_parallel)])
         elif "--parallel" in flags:
             cmd.extend(["--parallel", str(n_parallel)])
         if n_parallel > 1 and "--kv-unified" in flags:
             cmd.append("--kv-unified")
-        if offload_engram and "-ot" in flags:
+        # --fit/--moe-cache-fit manages tensor placement itself and aborts if
+        # tensor_buft_overrides was set by the user.
+        if offload_engram and not fit and "-ot" in flags:
             cmd.extend(["-ot", "per_layer_token_embd=CPU"])
+        if "--threads" in flags:
+            cmd.extend(["--threads", str(cpu_threads)])
+        elif "-t" in flags:
+            cmd.extend(["-t", str(cpu_threads)])
+        if "--threads-batch" in flags:
+            cmd.extend(["--threads-batch", str(cpu_threads)])
+        elif "-tb" in flags:
+            cmd.extend(["-tb", str(cpu_threads)])
+        if vram_mib >= 13000:
+            if "--ubatch-size" in flags:
+                cmd.extend(["--ubatch-size", "1024"])
+            elif "-ub" in flags:
+                cmd.extend(["-ub", "1024"])
+        if "--no-reasoning-preserve" in flags:
+            cmd.append("--no-reasoning-preserve")
         if "--no-warmup" in flags:
             cmd.append("--no-warmup")
         if "--metrics" in flags:
             cmd.append("--metrics")
-        if n_cpu_moe > 0 and can_offload_moe:
-            cmd.extend(["--n-cpu-moe", str(n_cpu_moe)])
-        if n_cpu_moe > 0 and cache_mib > 0 and "--moe-cache-mib" in flags:
-            cmd.extend(["--moe-cache-mib", str(cache_mib)])
+        if spec and "--spec-type" in flags:
+            cmd.extend(["--spec-type", spec])
+        if fit and "--moe-cache-fit" in flags:
+            cmd.append("--moe-cache-fit")
+            if "--moe-cache-cpu-share" in flags:
+                cmd.extend(["--moe-cache-cpu-share", "0.5"])
+        if not fit:
+            if n_cpu_moe > 0 and can_offload_moe:
+                cmd.extend(["--n-cpu-moe", str(n_cpu_moe)])
+            if n_cpu_moe > 0 and cache_mib > 0 and "--moe-cache-mib" in flags:
+                cmd.extend(["--moe-cache-mib", str(cache_mib)])
         return cmd
 
     log_path = work_dir / "llama-server.log"
     no_progress: tuple[int, int, int, int] | None = None
     for attempt in range(1, 9):
-        cmd = _build_cmd(n_cpu_moe, cache_mib, ctx, effective_parallel)
+        cmd = _build_cmd(n_cpu_moe, cache_mib, ctx, effective_parallel, fit=use_fit, spec=spec_type)
         _log(f"Starting llama-server: {' '.join(cmd)}")
         t0 = time.monotonic()
         with log_path.open("wb") as logf:
@@ -465,9 +601,11 @@ def start_server(
                     exited = code
                     break
                 if is_server_running(port):
+                    moe_desc = "fit" if use_fit else str(n_cpu_moe)
                     _log(
                         f"llama-server ready in {time.monotonic() - t0:.1f}s "
-                        f"(pid={proc.pid}, port={port}, n_cpu_moe={n_cpu_moe}, ctx={ctx}, np={effective_parallel})"
+                        f"(pid={proc.pid}, port={port}, n_cpu_moe={moe_desc}, ctx={ctx}, "
+                        f"np={effective_parallel}, fit={use_fit}, spec={spec_type or 'none'})"
                     )
                     return proc.pid
                 time.sleep(0.5)
@@ -483,7 +621,20 @@ def start_server(
         if timed_out:
             raise TimeoutError(f"llama-server did not become healthy in {ready_timeout}s:\n{_tail(log_path)}")
         tail = _tail(log_path)
+        if spec_type and _is_spec_failure(tail) and "--spec-type" in flags:
+            _log(f"llama-server speculative decoding failed ({spec_type}); retrying without speculative decoding")
+            spec_type = None
+            continue
         nxt = _next_oom_fallback(n_cpu_moe, cache_mib, ctx, effective_parallel, can_offload_moe) if _is_cuda_oom(tail) else None
+        if use_fit and _is_cuda_oom(tail) and can_offload_moe:
+            use_fit = False
+            n_cpu_moe = min(64, max(n_cpu_moe + 8, 32))
+            cache_mib = 0
+            _log(
+                f"llama-server OOM with --moe-cache-fit (ctx={ctx}, np={effective_parallel}); "
+                f"retrying manual n_cpu_moe={n_cpu_moe}, cache=0MiB"
+            )
+            continue
         if nxt is not None and nxt != no_progress:
             _log(
                 f"llama-server OOM (n_cpu_moe={n_cpu_moe}, cache={cache_mib}MiB, ctx={ctx}); "
@@ -501,6 +652,9 @@ def ensure_remote_ready(
     port: int = DEFAULT_REMOTE_PORT,
     ctx_size: int | None = None,
     parallel: int | None = None,
+    load_mode: str = "mmap",
+    moe_cache_warmup: str = "on",
+    spec_types: str = "draft-mtp,ngram-simple",
     hf_token: str | None = None,
     hf_token_file: Path | None = None,
     work_dir: Path = DEFAULT_WORK_DIR,
@@ -509,6 +663,7 @@ def ensure_remote_ready(
     if is_server_running(port):
         _log(f"llama-server already healthy on http://127.0.0.1:{port}/v1")
         return
+    _stop_stale_llama_servers()
     token = hf_token
     if not token and hf_token_file and hf_token_file.is_file():
         token = hf_token_file.read_text("utf-8").strip() or None
@@ -522,6 +677,9 @@ def ensure_remote_ready(
         port=port,
         ctx_size=ctx_size,
         parallel=parallel,
+        load_mode=load_mode,
+        moe_cache_warmup=moe_cache_warmup,
+        spec_types=spec_types,
         work_dir=work_dir,
     )
 
@@ -905,6 +1063,9 @@ class KeeperConfig:
     quant: str = "iq4-xs"
     ctx_size: int | None = None
     parallel: int | None = None
+    load_mode: str = "mmap"
+    moe_cache_warmup: str = "on"
+    spec_types: str = "draft-mtp,ngram-simple"
     local_port: int = 8080
     remote_port: int = DEFAULT_REMOTE_PORT
     idle_minutes: float = 60.0
@@ -1052,7 +1213,15 @@ class ColabKeeper:
     def _stop_session(self) -> None:
         self._stop_ssh()
         self.proxy.ready_event.clear()
-        self._run(["colab", "stop", "-s", self.cfg.session], check=False, capture=True, timeout=60)
+        proc = self._run(["colab", "stop", "-s", self.cfg.session], check=False, capture=True, timeout=60)
+        if proc.returncode != 0:
+            # google-colab-cli leaves stale local session entries if unassign
+            # returns 404; `colab sessions` syncs against the backend and prunes them.
+            _log(
+                f"colab stop for session {self.cfg.session!r} failed (exit {proc.returncode}); "
+                "syncing/pruning stale local session state..."
+            )
+            self._run(["colab", "sessions"], check=False, capture=True, timeout=30)
 
     def _run_annotated(
         self,
@@ -1141,26 +1310,50 @@ class ColabKeeper:
         threading.Thread(target=_reader, daemon=True).start()
         t0 = time.monotonic()
         next_update = update_every
-        while True:
-            elapsed = time.monotonic() - t0
-            if elapsed >= timeout:
-                proc.kill()
-                raise TimeoutError(f"{label} timed out after {timeout:.0f}s")
-            try:
-                line = lines.get(timeout=min(0.5, max(0.05, timeout - elapsed)))
-            except queue.Empty:
-                if elapsed >= next_update:
-                    _log(f"  ... {label} ({elapsed:.0f}s elapsed)")
-                    next_update = elapsed + update_every
-                continue
-            if line is None:
-                break
-            if line.strip():
-                _log(f"{line_prefix}{line}")
-                next_update = time.monotonic() - t0 + update_every
-        rc = proc.wait()
-        if rc != 0:
-            raise subprocess.CalledProcessError(rc, cmd)
+        lost_line: str | None = None
+        try:
+            while True:
+                elapsed = time.monotonic() - t0
+                if elapsed >= timeout:
+                    raise TimeoutError(f"{label} timed out after {timeout:.0f}s")
+                try:
+                    line = lines.get(timeout=min(0.5, max(0.05, timeout - elapsed)))
+                except queue.Empty:
+                    if elapsed >= next_update:
+                        _log(f"  ... {label} ({elapsed:.0f}s elapsed)")
+                        next_update = elapsed + update_every
+                    continue
+                if line is None:
+                    break
+                if line.strip():
+                    _log(f"{line_prefix}{line}")
+                    next_update = time.monotonic() - t0 + update_every
+                    if _is_colab_connection_lost(line):
+                        lost_line = line.strip()
+                        break
+            if lost_line is not None:
+                raise RuntimeError(f"Colab connection lost during {label}: {lost_line}")
+            rc = proc.wait()
+            if rc != 0:
+                raise subprocess.CalledProcessError(rc, cmd)
+        finally:
+            # `colab exec` can sometimes leave its websocket/client threads alive
+            # after losing the kernel connection; do not let that hang the keeper.
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        pass
+            if proc.stdout is not None:
+                try:
+                    proc.stdout.close()
+                except OSError:
+                    pass
 
     def _create_session(self) -> None:
         cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", self.cfg.gpu]
@@ -1185,6 +1378,12 @@ class ColabKeeper:
             argv.extend(["--ctx-size", str(self.cfg.ctx_size)])
         if self.cfg.parallel is not None:
             argv.extend(["--parallel", str(self.cfg.parallel)])
+        if self.cfg.load_mode != "mmap":
+            argv.extend(["--load-mode", self.cfg.load_mode])
+        if self.cfg.moe_cache_warmup != "on":
+            argv.extend(["--moe-cache-warmup", self.cfg.moe_cache_warmup])
+        if self.cfg.spec_types != "draft-mtp,ngram-simple":
+            argv.extend(["--spec-type", self.cfg.spec_types])
         if self.cfg.hf_token:
             fd, tmp = tempfile.mkstemp(prefix="qwen4-tok-")
             tp = Path(tmp)
@@ -1341,7 +1540,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM (default: enabled).")
     p.add_argument("--quant", default="iq4-xs", choices=sorted(QUANTS), help="Quant slug (default: iq4-xs).")
     p.add_argument("--ctx-size", type=int, default=None, help="Override context size.")
-    p.add_argument("--parallel", "-np", type=int, default=None, help="Parallel llama-server slots sharing unified KV (default: 4 on GPU, 1 on CPU).")
+    p.add_argument("--parallel", "-np", type=int, default=None, help="Parallel llama-server slots sharing unified KV (default: 2 on GPU, 1 on CPU).")
+    p.add_argument("--load-mode", choices=("mmap", "none", "auto"), default="mmap", help="llama.cpp model load mode (default: mmap for fast startup; none loads/pins the full model up front).")
+    p.add_argument("--moe-cache-warmup", choices=("on", "off"), default="on", help="Fill the GPU MoE cache at startup (on, default for fast first requests) or lazily on demand (off).")
+    p.add_argument("--spec-type", default="draft-mtp,ngram-simple", help="Comma-separated llama.cpp speculative types (default: draft-mtp,ngram-simple; use ngram-simple or none to disable MTP).")
     p.add_argument("--local-port", type=int, default=8080, help="Local client port (default: 8080).")
     p.add_argument("--port", type=int, default=DEFAULT_REMOTE_PORT, help=f"Remote Colab port (default: {DEFAULT_REMOTE_PORT}).")
     p.add_argument("--idle-minutes", type=float, default=60.0, help="Destroy VM after N idle min with no POST inference (0=off, default: 60).")
@@ -1361,6 +1563,9 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             ctx_size=args.ctx_size,
             parallel=args.parallel,
+            load_mode=args.load_mode,
+            moe_cache_warmup=args.moe_cache_warmup,
+            spec_types=args.spec_type,
             hf_token_file=args.hf_token_file,
         )
         return 0
@@ -1372,6 +1577,9 @@ def main(argv: list[str] | None = None) -> int:
         quant=args.quant,
         ctx_size=args.ctx_size,
         parallel=args.parallel,
+        load_mode=args.load_mode,
+        moe_cache_warmup=args.moe_cache_warmup,
+        spec_types=args.spec_type,
         local_port=args.local_port,
         remote_port=args.port,
         idle_minutes=args.idle_minutes,

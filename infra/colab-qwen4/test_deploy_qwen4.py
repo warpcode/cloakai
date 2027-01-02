@@ -261,6 +261,38 @@ class TestSixRuleKeeper(unittest.TestCase):
         self.assertEqual(keeper.rebuilds, 1)
         self.assertEqual(keeper.step(), "circuit_open")
 
+    def test_stop_session_prunes_stale_state_on_failure(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "stop"]:
+                return self._fail()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            health_fn=lambda _u: False,
+        )
+        keeper._stop_session()
+        self.assertIn(["colab", "stop", "-s", "qwen4"], cmds)
+        self.assertIn(["colab", "sessions"], cmds)
+
+    def test_stream_command_aborts_when_colab_connection_lost(self) -> None:
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(dq.KeeperConfig(session="qwen4"), proxy=proxy, ssh_port=19999)
+        code = "import time; print('RuntimeError: Connection was lost.', flush=True); time.sleep(60)"
+        with mock.patch.object(dq, "_log"):
+            with self.assertRaisesRegex(RuntimeError, "connection lost"):
+                keeper._stream_command("bootstrap", [sys.executable, "-c", code], timeout=10)
+        self.assertTrue(dq._is_colab_connection_lost("RuntimeError: Connection was lost."))
+        self.assertTrue(dq._is_colab_connection_lost("Kernel died before the code finished."))
+        self.assertFalse(dq._is_colab_connection_lost("Fetching 2 files: 100%"))
+
 
 class TestCudaAndAuthHelpers(unittest.TestCase):
     def test_select_cuda_release_avoids_newer_minor(self) -> None:
@@ -325,7 +357,7 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
                 if ephem:
                     ephem.unlink(missing_ok=True)
 
-    def test_start_server_defaults_to_128k_and_metrics_on_t4(self) -> None:
+    def test_start_server_defaults_to_256k_and_metrics_on_t4(self) -> None:
         captured: list[list[str]] = []
 
         def fake_popen(cmd, **kw):
@@ -345,17 +377,111 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
                 mock.patch.object(dq, "is_server_running", return_value=True),
             ):
                 dq.start_server("iq2-xxs", work / "llama-server", work / "m.gguf", work_dir=work)
-                dq.start_server("iq2-xxs", work / "llama-server", work / "m.gguf", parallel=2, work_dir=work)
+                dq.start_server("iq2-xxs", work / "llama-server", work / "m.gguf", parallel=1, work_dir=work)
 
         self.assertEqual(len(captured), 2)
         cmd = captured[0]
-        self.assertEqual(cmd[cmd.index("--ctx-size") + 1], "131072")
-        self.assertEqual(cmd[cmd.index("-np") + 1], "4")
+        self.assertEqual(cmd[cmd.index("--ctx-size") + 1], "262144")
+        self.assertEqual(cmd[cmd.index("-np") + 1], "2")
+        self.assertEqual(cmd[cmd.index("--load-mode") + 1], "mmap")
+        self.assertEqual(cmd[cmd.index("--lazy-mode") + 1], "on")
         self.assertIn("--kv-unified", cmd)
         self.assertIn("--metrics", cmd)
         self.assertIn("--no-warmup", cmd)
         self.assertNotIn("--n-cpu-moe", cmd)
-        self.assertEqual(captured[1][captured[1].index("-np") + 1], "2")
+        self.assertEqual(captured[1][captured[1].index("-np") + 1], "1")
+
+    def test_start_server_load_mode_override(self) -> None:
+        captured: list[list[str]] = []
+
+        def fake_popen(cmd, **kw):
+            captured.append(cmd)
+            return _FakeProc(True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with (
+                mock.patch.object(dq, "detect_gpu", return_value=("Tesla T4", 15360, 51.0, 13, 0)),
+                mock.patch.object(
+                    dq,
+                    "_llama_flags",
+                    return_value={"--load-mode", "--lazy-mode", "-fa", "-np", "--kv-unified", "--no-warmup", "--metrics"},
+                ),
+                mock.patch.object(dq.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(dq, "is_server_running", return_value=True),
+            ):
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", work_dir=work, load_mode="none")
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", work_dir=work, load_mode="auto")
+
+        none_cmd, auto_cmd = captured
+        self.assertEqual(none_cmd[none_cmd.index("--load-mode") + 1], "none")
+        self.assertEqual(none_cmd[none_cmd.index("--lazy-mode") + 1], "off")
+        self.assertNotIn("--load-mode", auto_cmd)
+        self.assertNotIn("--lazy-mode", auto_cmd)
+
+    def test_start_server_moe_cache_warmup_env(self) -> None:
+        envs: list[dict[str, str]] = []
+
+        def fake_popen(cmd, **kw):
+            envs.append(dict(kw.get("env") or {}))
+            return _FakeProc(True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with (
+                mock.patch.object(dq, "detect_gpu", return_value=("Tesla T4", 15360, 51.0, 13, 0)),
+                mock.patch.object(dq, "_llama_flags", return_value=set()),
+                mock.patch.object(dq.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(dq, "is_server_running", return_value=True),
+            ):
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", work_dir=work)
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", work_dir=work, moe_cache_warmup="off")
+
+        self.assertNotIn("LLAMA_MOE_CACHE_WARMUP", envs[0])
+        self.assertEqual(envs[1].get("LLAMA_MOE_CACHE_WARMUP"), "0")
+
+    def test_start_server_modern_tweaks(self) -> None:
+        captured: list[list[str]] = []
+
+        def fake_popen(cmd, **kw):
+            captured.append(cmd)
+            return _FakeProc(True)
+
+        modern_flags = {
+            "--load-mode", "--lazy-mode", "-fa", "-np", "--kv-unified", "-ot",
+            "--threads", "--threads-batch", "--ubatch-size", "--no-reasoning-preserve",
+            "--no-warmup", "--metrics", "--spec-type", "--moe-cache-fit",
+            "--moe-cache-cpu-share",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with (
+                mock.patch.object(dq, "detect_gpu", return_value=("Tesla T4", 15360, 51.0, 13, 0)),
+                mock.patch.object(dq.os, "cpu_count", return_value=8),
+                mock.patch.object(dq, "_llama_flags", return_value=modern_flags),
+                mock.patch.object(dq.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(dq, "is_server_running", return_value=True),
+            ):
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", work_dir=work)
+
+        cmd = captured[0]
+        self.assertEqual(cmd[cmd.index("--ctx-size") + 1], "262144")
+        self.assertEqual(cmd[cmd.index("--cache-type-k") + 1], "q4_0")
+        self.assertEqual(cmd[cmd.index("--cache-type-v") + 1], "q4_0")
+        self.assertEqual(cmd[cmd.index("-np") + 1], "2")
+        self.assertEqual(cmd[cmd.index("--threads") + 1], "6")
+        self.assertEqual(cmd[cmd.index("--threads-batch") + 1], "6")
+        self.assertEqual(cmd[cmd.index("--ubatch-size") + 1], "1024")
+        self.assertEqual(cmd[cmd.index("--load-mode") + 1], "mmap")
+        self.assertEqual(cmd[cmd.index("--lazy-mode") + 1], "on")
+        self.assertEqual(cmd[cmd.index("--spec-type") + 1], "draft-mtp,ngram-simple")
+        self.assertEqual(cmd[cmd.index("--moe-cache-cpu-share") + 1], "0.5")
+        self.assertIn("--moe-cache-fit", cmd)
+        self.assertIn("--no-reasoning-preserve", cmd)
+        self.assertNotIn("-ngl", cmd)
+        self.assertNotIn("-ot", cmd)
+        self.assertNotIn("--n-cpu-moe", cmd)
+        self.assertNotIn("--moe-cache-mib", cmd)
 
     def test_start_server_retries_oom_with_more_cpu_moe(self) -> None:
         captured: list[list[str]] = []
@@ -394,10 +520,9 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
         self.assertNotIn("--moe-cache-mib", second)
 
     def test_next_oom_fallback_progresses_then_stops(self) -> None:
-        self.assertEqual(dq._next_oom_fallback(16, 1024, 131072, 4, True), (24, 0, 131072, 4))
-        self.assertEqual(dq._next_oom_fallback(64, 1024, 131072, 4, True), (64, 0, 131072, 4))
-        self.assertEqual(dq._next_oom_fallback(64, 0, 131072, 4, True), (64, 0, 65536, 4))
-        self.assertIsNone(dq._next_oom_fallback(64, 0, 8192, 1, True))
+        self.assertEqual(dq._next_oom_fallback(16, 1024, 262144, 2, True), (24, 0, 262144, 2))
+        self.assertEqual(dq._next_oom_fallback(64, 1024, 262144, 2, True), (64, 0, 262144, 2))
+        self.assertIsNone(dq._next_oom_fallback(64, 0, 262144, 2, True))
 
 
 class TestNotebookValidity(unittest.TestCase):
