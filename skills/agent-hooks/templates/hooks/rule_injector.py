@@ -10,9 +10,22 @@ from pathlib import Path
 
 RULE_DIRS = (".github/instructions", ".agents/rules", ".claude/rules")
 COMMA_SPLIT_KEYS = frozenset({"applyTo", "globs"})
-ALL_SCOPE_KEYS = frozenset({"applyTo", "globs", "paths"})
 KEY_RE = re.compile(r"^(applyTo|globs|paths):[ \t]*(.*)$")
 BLOCK_ITEM_RE = re.compile(r"^[ \t]*-[ \t]+(.*)$")
+DOUBLE_QUOTE_ESCAPES = {
+    '"': '"',
+    "\\": "\\",
+    "/": "/",
+    " ": " ",
+    "t": "\t",
+    "n": "\n",
+    "r": "\r",
+    "a": "\a",
+    "b": "\b",
+    "f": "\f",
+    "v": "\v",
+    "0": "\0",
+}
 
 
 def _count_preceding_backslashes(text: str, index: int) -> int:
@@ -22,6 +35,10 @@ def _count_preceding_backslashes(text: str, index: int) -> int:
         count += 1
         pos -= 1
     return count
+
+
+def _can_open_quote(text: str, index: int) -> bool:
+    return index == 0 or text[index - 1] in (" ", "\t", "\n", "\r", "[", ",")
 
 
 def strip_inline_comment(text: str) -> str:
@@ -41,12 +58,48 @@ def strip_inline_comment(text: str) -> str:
                     continue
                 quote = ""
         else:
-            if ch in ('"', "'"):
+            if ch in ('"', "'") and _can_open_quote(text, i):
                 quote = ch
             elif ch == "#" and (i == 0 or text[i - 1].isspace()):
                 return text[:i].strip()
         i += 1
     return text.strip()
+
+
+def strip_comments_multiline(text: str) -> str:
+    """Strip unquoted YAML comments across lines while tracking quote state."""
+    out: list[str] = []
+    quote = ""
+    i = 0
+    length = len(text)
+    while i < length:
+        ch = text[i]
+        if quote == '"':
+            out.append(ch)
+            if ch == '"' and _count_preceding_backslashes(text, i) % 2 == 0:
+                quote = ""
+        elif quote == "'":
+            if ch == "'":
+                if i + 1 < length and text[i + 1] == "'":
+                    out.append("''")
+                    i += 2
+                    continue
+                out.append(ch)
+                quote = ""
+            else:
+                out.append(ch)
+        else:
+            if ch in ('"', "'") and _can_open_quote(text, i):
+                quote = ch
+                out.append(ch)
+            elif ch == "#" and (i == 0 or text[i - 1] in (" ", "\t", "\n")):
+                while i < length and text[i] != "\n":
+                    i += 1
+                continue
+            else:
+                out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def _is_wrapped_in_quotes(text: str) -> tuple[str, bool]:
@@ -55,7 +108,6 @@ def _is_wrapped_in_quotes(text: str) -> tuple[str, bool]:
         return "", False
     if s[0] == '"' and s[-1] == '"':
         if _count_preceding_backslashes(s, len(s) - 1) % 2 == 0:
-            # Verify the opening quote is not closed before the end.
             i = 1
             while i < len(s) - 1:
                 if s[i] == '"' and _count_preceding_backslashes(s, i) % 2 == 0:
@@ -88,13 +140,28 @@ def unquote_scalar(text: str) -> str:
     i = 0
     length = len(inner)
     while i < length:
-        if inner[i] == "\\" and i + 1 < length and inner[i + 1] in ('"', "\\"):
-            out.append(inner[i + 1])
+        if inner[i] == "\\" and i + 1 < length and inner[i + 1] in DOUBLE_QUOTE_ESCAPES:
+            out.append(DOUBLE_QUOTE_ESCAPES[inner[i + 1]])
             i += 2
         else:
             out.append(inner[i])
             i += 1
     return "".join(out)
+
+
+def _find_char_class_end(glob: str, start: int) -> int | None:
+    """Return index of closing ']' for '[' at start, or None if unclosed."""
+    i = start + 1
+    length = len(glob)
+    if i < length and glob[i] in ("!", "^"):
+        i += 1
+    if i < length and glob[i] == "]":
+        i += 1
+    while i < length:
+        if glob[i] == "]":
+            return i
+        i += 1
+    return None
 
 
 def find_matching_bracket(text: str, start: int) -> int | None:
@@ -117,9 +184,14 @@ def find_matching_bracket(text: str, start: int) -> int | None:
                     continue
                 quote = ""
         else:
-            if ch in ('"', "'"):
+            if ch in ('"', "'") and _can_open_quote(text, i):
                 quote = ch
             elif ch == "[":
+                if depth >= 1:
+                    cc_end = _find_char_class_end(text, i)
+                    if cc_end is not None:
+                        i = cc_end + 1
+                        continue
                 depth += 1
             elif ch == "]":
                 depth -= 1
@@ -190,6 +262,10 @@ def parse_flow_sequence(inner: str) -> list[str]:
                 elif ch == "}" and brace > 0:
                     brace -= 1
                 elif ch == "[":
+                    cc_end = _find_char_class_end(inner, i)
+                    if cc_end is not None:
+                        i = cc_end + 1
+                        continue
                     bracket += 1
                 elif ch == "]" and bracket > 0:
                     bracket -= 1
@@ -200,7 +276,6 @@ def parse_flow_sequence(inner: str) -> list[str]:
                 i += 1
             raw_item = inner[start:i].strip()
             if inner[i : i + 1] == "\n":
-                # Peek ahead: next non-whitespace token must be a comma or end.
                 j = i + 1
                 while j < length and inner[j].isspace():
                     j += 1
@@ -233,6 +308,11 @@ def split_top_level_commas(text: str) -> list[str]:
             brace -= 1
             buf.append(ch)
         elif ch == "[":
+            cc_end = _find_char_class_end(text, i)
+            if cc_end is not None:
+                buf.append(text[i : cc_end + 1])
+                i = cc_end + 1
+                continue
             bracket += 1
             buf.append(ch)
         elif ch == "]" and bracket > 0:
@@ -281,7 +361,8 @@ def parse_frontmatter(text: str) -> tuple[list[str], str] | None:
         if match:
             in_block_list = False
             key = match.group(1)
-            val = strip_inline_comment(match.group(2))
+            raw_val = match.group(2)
+            val = strip_inline_comment(raw_val)
             if not val:
                 in_block_list = True
                 continue
@@ -292,24 +373,17 @@ def parse_frontmatter(text: str) -> tuple[list[str], str] | None:
                     globs.extend(parse_flow_sequence(val[1:-1]))
                     continue
                 if close_pos is None:
-                    # Attempt multi-line flow sequence collection.
-                    buf = [val]
-                    found_close = False
+                    buf = [raw_val.lstrip()]
                     while i < len(fm_lines):
-                        cont = strip_inline_comment(fm_lines[i])
+                        buf.append(fm_lines[i])
                         i += 1
-                        buf.append(cont)
-                        joined = "\n".join(buf)
-                        end_pos = find_matching_bracket(joined, 0)
+                        cleaned = strip_comments_multiline("\n".join(buf)).strip()
+                        end_pos = find_matching_bracket(cleaned, 0)
                         if end_pos is not None:
-                            if end_pos == len(joined) - 1:
-                                globs.extend(parse_flow_sequence(joined[1:-1]))
-                            found_close = True
+                            if end_pos == len(cleaned) - 1:
+                                globs.extend(parse_flow_sequence(cleaned[1:-1]))
                             break
-                    if not found_close:
-                        continue
                     continue
-                # close_pos < len(val) - 1: unquoted glob starting with '['.
 
             scalar = unquote_scalar(val)
             if not scalar:
@@ -335,21 +409,6 @@ def parse_frontmatter(text: str) -> tuple[list[str], str] | None:
             in_block_list = False
 
     return globs, body
-
-
-def _find_char_class_end(glob: str, start: int) -> int | None:
-    """Return index of closing ']' for '[' at start, or None if unclosed."""
-    i = start + 1
-    length = len(glob)
-    if i < length and glob[i] in ("!", "^"):
-        i += 1
-    if i < length and glob[i] == "]":
-        i += 1
-    while i < length:
-        if glob[i] == "]":
-            return i
-        i += 1
-    return None
 
 
 def _find_matching_brace(glob: str, start: int) -> tuple[int, list[str]] | None:
@@ -378,6 +437,19 @@ def _find_matching_brace(glob: str, start: int) -> tuple[int, list[str]] | None:
             seg_start = i + 1
         i += 1
     return None
+
+
+def _escape_char_class_body(body: str) -> str:
+    """Escape regex metacharacters and set ops inside a [...] class."""
+    out: list[str] = []
+    for i, ch in enumerate(body):
+        if i == 0 and ch == "]":
+            out.append(r"\]")
+        elif ch in ("\\", "[", "&", "|", "~"):
+            out.append("\\" + ch)
+        else:
+            out.append(ch)
+    return "".join(out)
 
 
 def _glob_fragment_to_regex(glob: str) -> str:
@@ -409,10 +481,11 @@ def _glob_fragment_to_regex(glob: str) -> str:
                 body = glob[i + 1 : end]
                 if body.startswith(("!", "^")):
                     inner = body[1:]
+                    escaped = _escape_char_class_body(inner)
                     prefix = "[^" if "/" in inner else "[^/"
-                    out.append(f"{prefix}{inner}]")
+                    out.append(f"{prefix}{escaped}]")
                 else:
-                    out.append(f"[{body}]")
+                    out.append(f"[{_escape_char_class_body(body)}]")
                 i = end + 1
         elif ch == "{":
             matched = _find_matching_brace(glob, i)
@@ -436,9 +509,23 @@ def _glob_fragment_to_regex(glob: str) -> str:
 def glob_to_regex(glob: str) -> re.Pattern[str] | None:
     """Compile a path glob into an anchored regular expression."""
     try:
-        return re.compile(f"^{_glob_fragment_to_regex(glob)}$")
+        return re.compile(rf"\A{_glob_fragment_to_regex(glob)}\Z")
     except re.error:
         return None
+
+
+def parse_changed_paths(raw_bytes: bytes, nul_delimited: bool = False) -> list[str]:
+    """Decode UTF-8 bytes lossily into deduplicated changed path strings."""
+    text = raw_bytes.decode("utf-8", errors="replace")
+    raw_items = text.split("\x00") if nul_delimited else text.splitlines()
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in raw_items:
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        out.append(item)
+    return out
 
 
 def collect_injected_rules(changed_files: list[str], root: Path | None = None) -> str:
@@ -479,7 +566,8 @@ def collect_injected_rules(changed_files: list[str], root: Path | None = None) -
 
 
 def main() -> int:
-    changed = [line.strip("\r\n") for line in sys.stdin if line.strip("\r\n")]
+    nul = "--nul" in sys.argv[1:]
+    changed = parse_changed_paths(sys.stdin.buffer.read(), nul_delimited=nul)
     injected = collect_injected_rules(changed)
     if injected:
         payload = {

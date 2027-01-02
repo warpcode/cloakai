@@ -2,10 +2,13 @@
 """Unit and end-to-end tests for rule-injector.sh and rule_injector.py."""
 
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 
 HOOKS_DIR = Path(__file__).resolve().parent.parent
@@ -30,6 +33,17 @@ class TestRuleInjector(unittest.TestCase):
         path = rule_dir / name
         path.write_text(content, encoding="utf-8")
         return path
+
+    def _init_git(self, repo=None):
+        target = repo if repo is not None else self.root
+        subprocess.run(["git", "init", "-q", "-b", "main", str(target)], check=True)
+        subprocess.run(
+            ["git", "-C", str(target), "config", "user.name", "Test User"], check=True
+        )
+        subprocess.run(
+            ["git", "-C", str(target), "config", "user.email", "test@example.com"],
+            check=True,
+        )
 
     def test_quoted_comma_separated_apply_to_and_globs_split(self):
         self._write_rule(
@@ -60,7 +74,7 @@ class TestRuleInjector(unittest.TestCase):
         self._write_rule(
             ".github/instructions",
             "brace.instructions.md",
-            '---\napplyTo: "src/**/*.{ts,tsx}, docs/*.md"\n---\nBRACE\n',
+            '---\napplyTo: "src/**/*.{ts,tsx}, src/[a,b].ts, docs/*.md"\n---\nBRACE\n',
         )
         self.assertIn(
             "BRACE",
@@ -68,14 +82,33 @@ class TestRuleInjector(unittest.TestCase):
         )
         self.assertIn(
             "BRACE",
+            rule_injector.collect_injected_rules(["src/,.ts"], root=self.root),
+        )
+        self.assertIn(
+            "BRACE",
             rule_injector.collect_injected_rules(["docs/readme.md"], root=self.root),
         )
+        self.assertEqual(
+            rule_injector.split_top_level_commas("src/[a,b].ts, docs/*.md"),
+            ["src/[a,b].ts", "docs/*.md"],
+        )
+
+    def test_leading_closing_bracket_in_flow_and_comma_split(self):
+        sample = "[src/[]a,b].ts, docs/*.md]"
+        self.assertEqual(rule_injector.find_matching_bracket(sample, 0), len(sample) - 1)
+        self.assertEqual(
+            rule_injector.split_top_level_commas("src/[]a,b].ts, docs/*.md"),
+            ["src/[]a,b].ts", "docs/*.md"],
+        )
+        parsed = rule_injector.parse_frontmatter(f"---\npaths: {sample}\n---\nLEAD\n")
+        self.assertIsNotNone(parsed)
+        self.assertEqual(parsed[0], ["src/[]a,b].ts", "docs/*.md"])
 
     def test_body_thematic_breaks_and_embedded_yaml_preserved(self):
         self._write_rule(
             ".claude/rules",
             "breaks.md",
-            "---\npaths: \"**/*.md\"\n---\nBefore\n---\nfoo: bar\n---\nAfter\n",
+            '---\npaths: "**/*.md"\n---\nBefore\n---\nfoo: bar\n---\nAfter\n',
         )
         out = rule_injector.collect_injected_rules(["README.md"], root=self.root)
         self.assertIn("Before\n---\nfoo: bar\n---\nAfter", out)
@@ -101,6 +134,11 @@ class TestRuleInjector(unittest.TestCase):
             "single-q.md",
             "---\npaths: 'it''s/*.ts'\n---\nSINGLE_Q\n",
         )
+        self._write_rule(
+            ".claude/rules",
+            "yaml-esc.md",
+            '---\npaths: ["a\\tb.ts", "c\\ad.ts"]\n---\nYAML_ESC\n',
+        )
         self.assertIn("SINGLE_BS", rule_injector.collect_injected_rules(["bar.ts"], root=self.root))
         self.assertIn("SINGLE_BS", rule_injector.collect_injected_rules(["foo\\"], root=self.root))
         self.assertIn("DOUBLE_BS", rule_injector.collect_injected_rules(["bar2.ts"], root=self.root))
@@ -111,8 +149,24 @@ class TestRuleInjector(unittest.TestCase):
         self.assertIn(
             "SINGLE_Q", rule_injector.collect_injected_rules(["it's/file.ts"], root=self.root)
         )
+        self.assertIn(
+            "YAML_ESC", rule_injector.collect_injected_rules(["a\tb.ts"], root=self.root)
+        )
+        self.assertIn(
+            "YAML_ESC", rule_injector.collect_injected_rules(["c\x07d.ts"], root=self.root)
+        )
 
-    def test_negated_char_class_excludes_slash(self):
+    def test_mid_token_apostrophe_does_not_open_quote(self):
+        parsed_flow = rule_injector.parse_frontmatter("---\npaths: [it's/*.ts]\n---\nX\n")
+        self.assertIsNotNone(parsed_flow)
+        self.assertEqual(parsed_flow[0], ["it's/*.ts"])
+        parsed_scalar = rule_injector.parse_frontmatter(
+            "---\npaths: it's/*.ts # comment\n---\nX\n"
+        )
+        self.assertIsNotNone(parsed_scalar)
+        self.assertEqual(parsed_scalar[0], ["it's/*.ts"])
+
+    def test_negated_char_class_excludes_slash_and_leading_bracket(self):
         self._write_rule(
             ".claude/rules",
             "neg.md",
@@ -120,6 +174,50 @@ class TestRuleInjector(unittest.TestCase):
         )
         self.assertEqual(rule_injector.collect_injected_rules(["src/b.ts"], root=self.root), "")
         self.assertIn("NEG", rule_injector.collect_injected_rules(["srcxb.ts"], root=self.root))
+
+        for pat, match, reject in (
+            ("src/[!]]b.ts", "src/xb.ts", "src/]b.ts"),
+            ("src/[!]a]b.ts", "src/xb.ts", "src/ab.ts"),
+            ("src/[^]]b.ts", "src/xb.ts", "src/x]b.ts"),
+        ):
+            rx = rule_injector.glob_to_regex(pat)
+            self.assertIsNotNone(rx, msg=pat)
+            self.assertIsNotNone(rx.match(match), msg=f"{pat} should match {match}")
+            self.assertIsNone(rx.match(reject), msg=f"{pat} should reject {reject}")
+            self.assertIsNone(rx.match("src//b.ts"), msg=f"{pat} should reject /")
+
+    def test_char_class_backslash_and_set_operators_no_warnings(self):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            rx_bs = rule_injector.glob_to_regex(r"src/[\]b.ts")
+            rx_neg_bs = rule_injector.glob_to_regex(r"src/[!\]b.ts")
+            rx_and = rule_injector.glob_to_regex("src/[a&&b].ts")
+            rx_tilde = rule_injector.glob_to_regex("src/[a~~b].ts")
+            rx_or = rule_injector.glob_to_regex("src/[a||b].ts")
+        self.assertEqual(caught, [], msg=[str(w.message) for w in caught])
+        self.assertIsNotNone(rx_bs)
+        self.assertIsNotNone(rx_bs.match("src/\\b.ts"))
+        self.assertIsNotNone(rx_neg_bs)
+        self.assertIsNone(rx_neg_bs.match("src/\\b.ts"))
+        self.assertIsNotNone(rx_neg_bs.match("src/xb.ts"))
+        self.assertIsNotNone(rx_and)
+        self.assertIsNotNone(rx_tilde)
+        self.assertIsNotNone(rx_or)
+
+    def test_star_and_question_do_not_cross_slash_and_strict_anchor(self):
+        rx_star = rule_injector.glob_to_regex("src/*.ts")
+        rx_q = rule_injector.glob_to_regex("src?a.ts")
+        self.assertIsNotNone(rx_star.match("src/a.ts"))
+        self.assertIsNone(rx_star.match("src/sub/a.ts"))
+        self.assertIsNotNone(rx_star.match("src/a.ts") and rx_q.match("srcXa.ts"))
+        self.assertIsNone(rx_q.match("src/a.ts"))
+
+        self._write_rule(
+            ".claude/rules",
+            "exact.md",
+            '---\npaths: "src/a.ts"\n---\nEXACT\n',
+        )
+        self.assertEqual(rule_injector.collect_injected_rules(["src/a.ts\n"], root=self.root), "")
 
     def test_single_item_braces_are_literal(self):
         self._write_rule(
@@ -158,19 +256,47 @@ class TestRuleInjector(unittest.TestCase):
         self.assertIn("B1", rule_injector.collect_injected_rules(["foo.ts"], root=self.root))
         self.assertIn("B2", rule_injector.collect_injected_rules(["a/c"], root=self.root))
 
-    def test_multiline_flow_sequence_requires_commas(self):
+    def test_multiline_flow_sequence_commas_comments_and_trailers(self):
         self._write_rule(
             ".claude/rules",
-            "bad-flow.md",
-            '---\npaths: [\n  "a.ts"\n  "b.ts"\n]\n---\nBAD\n',
+            "bad-double.md",
+            '---\npaths: [\n  "a.ts"\n  "b.ts"\n]\n---\nBAD_D\n',
         )
         self._write_rule(
             ".claude/rules",
-            "good-flow.md",
-            '---\npaths: [\n  "c.ts",\n  "d.ts"\n]\n---\nGOOD\n',
+            "bad-single.md",
+            "---\npaths: [\n  's1.ts'\n  's2.ts'\n]\n---\nBAD_S\n",
+        )
+        self._write_rule(
+            ".claude/rules",
+            "bad-unquoted.md",
+            "---\npaths: [\n  u1.ts\n  u2.ts\n]\n---\nBAD_U\n",
+        )
+        self._write_rule(
+            ".claude/rules",
+            "bad-trailer.md",
+            '---\npaths: [\n  "t.ts"\n] trailing\n---\nBAD_T\n',
+        )
+        self._write_rule(
+            ".claude/rules",
+            "good-comments.md",
+            '---\npaths: [\n  "c.ts", # first comment\n  "d.ts" # last\n]\n---\nGOOD_C\n',
+        )
+        self._write_rule(
+            ".claude/rules",
+            "quoted-hash.md",
+            '---\npaths: [\n  "a\n# b.ts"\n]\n---\nQUOTED_HASH\n',
         )
         self.assertEqual(rule_injector.collect_injected_rules(["a.ts"], root=self.root), "")
-        self.assertIn("GOOD", rule_injector.collect_injected_rules(["d.ts"], root=self.root))
+        self.assertEqual(rule_injector.collect_injected_rules(["s1.ts"], root=self.root), "")
+        self.assertEqual(rule_injector.collect_injected_rules(["u1.ts"], root=self.root), "")
+        self.assertEqual(rule_injector.collect_injected_rules(["t.ts"], root=self.root), "")
+        self.assertIn("GOOD_C", rule_injector.collect_injected_rules(["c.ts"], root=self.root))
+        self.assertIn("GOOD_C", rule_injector.collect_injected_rules(["d.ts"], root=self.root))
+        self.assertIn(
+            "QUOTED_HASH",
+            rule_injector.collect_injected_rules(["a\n# b.ts"], root=self.root),
+        )
 
     def test_unclosed_char_class_treated_as_literal(self):
         self._write_rule(
@@ -187,7 +313,7 @@ class TestRuleInjector(unittest.TestCase):
         self._write_rule(
             ".claude/rules",
             "api.md",
-            "---\r\npaths:  # inline comment\r\n  - \"src/api/**/*.ts\"\r\n---\r\nAPI\r\n",
+            '---\r\npaths:  # inline comment\r\n  - "src/api/**/*.ts"\r\n---\r\nAPI\r\n',
         )
         self.assertIn(
             "API", rule_injector.collect_injected_rules(["src/api/index.ts"], root=self.root)
@@ -196,8 +322,16 @@ class TestRuleInjector(unittest.TestCase):
             "API", rule_injector.collect_injected_rules(["src/api/v1/index.ts"], root=self.root)
         )
 
+    def test_invalid_utf8_rule_file_does_not_crash(self):
+        rule_dir = self.root / ".claude" / "rules"
+        rule_dir.mkdir(parents=True, exist_ok=True)
+        (rule_dir / "bad-utf8.md").write_bytes(b'---\npaths: "*.ts"\n---\nbad \xff\xfe byte\n')
+        out = rule_injector.collect_injected_rules(["ok.ts"], root=self.root)
+        self.assertIn("[RULE: bad-utf8.md]", out)
+        self.assertIn("\ufffd", out)
+
     def test_end_to_end_wrapper_script_emits_valid_json(self):
-        subprocess.run(["git", "init", "-q", "-b", "main", str(self.root)], check=True)
+        self._init_git()
         self._write_rule(
             ".github/instructions",
             "ts.instructions.md",
@@ -219,6 +353,81 @@ class TestRuleInjector(unittest.TestCase):
         ctx = payload["hookSpecificOutput"]["additionalContext"]
         self.assertIn("[RULE: ts.instructions.md]", ctx)
         self.assertIn("Rule line 1\n---\nRule line 2", ctx)
+
+    def test_wrapper_ascii_locale_non_ascii_and_subdir_cwd(self):
+        self._init_git()
+        self._write_rule(".claude/rules", "r.md", '---\npaths: "**/*.ts"\n---\nROOT_RULE\n')
+        src_dir = self.root / "src"
+        src_dir.mkdir()
+        (src_dir / "café_file.ts").write_text("export const c = 1;\n", encoding="utf-8")
+
+        env = {**os.environ, "PYTHONIOENCODING": "ascii"}
+        res = subprocess.run(
+            ["bash", str(INJECTOR_SH)],
+            cwd=str(src_dir),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        payload = json.loads(res.stdout)
+        self.assertIn("ROOT_RULE", payload["hookSpecificOutput"]["additionalContext"])
+
+    def test_wrapper_symlink_and_control_char_filenames(self):
+        self._init_git()
+        self._write_rule(".claude/rules", "tab.md", '---\npaths: "a\\tb.ts"\n---\nTAB_RULE\n')
+        self._write_rule(".claude/rules", "bell.md", '---\npaths: "c\\ad.ts"\n---\nBELL_RULE\n')
+        self._write_rule(".claude/rules", "ctrl.md", '---\npaths: "a\x01b.ts"\n---\nCTRL_RULE\n')
+        for name in ("a\tb.ts", "a\x01b.ts", "c\x07d.ts"):
+            (self.root / name).write_text("x\n", encoding="utf-8")
+
+        sym_dir = self.root / "bin"
+        sym_dir.mkdir()
+        sym_path = sym_dir / "rule-injector.sh"
+        sym_path.symlink_to(INJECTOR_SH)
+
+        res = subprocess.run(
+            ["bash", str(sym_path)],
+            cwd=str(self.root),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        payload = json.loads(res.stdout)
+        ctx = payload["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("TAB_RULE", ctx)
+        self.assertIn("BELL_RULE", ctx)
+        self.assertIn("CTRL_RULE", ctx)
+
+    def test_wrapper_missing_python3_and_non_git_dir_fail_open(self):
+        non_git = self.root / "non-git"
+        non_git.mkdir()
+        res_non_git = subprocess.run(
+            ["bash", str(INJECTOR_SH)],
+            cwd=str(non_git),
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res_non_git.returncode, 0, msg=res_non_git.stderr)
+        self.assertEqual(json.loads(res_non_git.stdout), {})
+
+        # Construct a PATH containing bash and core utilities but not python3.
+        fake_bin = self.root / "no-python-bin"
+        fake_bin.mkdir()
+        for tool in ("dirname", "readlink", "git", "wc", "tr"):
+            src = shutil.which(tool)
+            if src:
+                (fake_bin / tool).symlink_to(src)
+        env = {**os.environ, "PATH": str(fake_bin)}
+        res_no_py = subprocess.run(
+            [shutil.which("bash"), str(INJECTOR_SH)],
+            cwd=str(non_git),
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(res_no_py.returncode, 0, msg=res_no_py.stderr)
+        self.assertEqual(json.loads(res_no_py.stdout), {})
 
 
 if __name__ == "__main__":

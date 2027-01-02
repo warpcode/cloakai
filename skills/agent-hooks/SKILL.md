@@ -129,7 +129,7 @@ Canonical pattern for enforcing path-scoped instructions and hard guardrails on 
 
 Inspect modified/staged/untracked files from git, match YAML frontmatter globs (`applyTo` / `globs` / `paths`) across `.github/instructions`, `.agents/rules`, and `.claude/rules`, and emit matching rule markdown as structured context JSON.
 
-- **Reusable script**: `@templates/hooks/rule-injector.sh` with companion `@templates/hooks/rule_injector.py` (do not copy inline — adapt directly).
+- **Reusable script**: `@templates/hooks/rule-injector.sh` with companion `@templates/hooks/rule_injector.py` (keep both files in the same directory; requires only `python3` standard library modules with zero external dependencies — do not copy inline, adapt directly).
 
 | Platform | Config File | Event | Injection Format |
 |---|---|---|---|
