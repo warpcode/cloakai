@@ -33,9 +33,12 @@ Guide for detecting existing workspace isolation, selecting native worktree tool
 Check whether the current directory is already an isolated linked worktree before creating anything:
 
 ```bash
-GIT_DIR_RAW=$(git rev-parse --git-dir 2>/dev/null) && GIT_DIR=$(cd "$GIT_DIR_RAW" && pwd -P)
-GIT_COMMON_RAW=$(git rev-parse --git-common-dir 2>/dev/null) && GIT_COMMON=$(cd "$GIT_COMMON_RAW" && pwd -P)
-BRANCH=$(git branch --show-current 2>/dev/null)
+GIT_DIR=""; GIT_COMMON=""; BRANCH=""
+GIT_DIR_RAW=$(git rev-parse --git-dir 2>/dev/null) \
+  && GIT_DIR=$(CDPATH="" cd -- "$GIT_DIR_RAW" && pwd -P)
+GIT_COMMON_RAW=$(git rev-parse --git-common-dir 2>/dev/null) \
+  && GIT_COMMON=$(CDPATH="" cd -- "$GIT_COMMON_RAW" && pwd -P)
+BRANCH=$(git branch --show-current 2>/dev/null || true)
 ```
 
 **Submodule guard:** `GIT_DIR != GIT_COMMON` is also true inside Git submodules. Verify you are not in a submodule before concluding you are in a worktree:
@@ -89,7 +92,7 @@ Run bundled helper scripts relative to this skill's directory (`<skill-dir>/scri
 
 | Script | Purpose | Invocation |
 |---|---|---|
-| `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees | `bash <skill-dir>/scripts/worktrees.sh [-C <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--no-fetch] [--remove <path>] [--prune] [--raw]` |
+| `@scripts/worktrees.sh` | Create, list, prune, or remove isolated worktrees | `bash <skill-dir>/scripts/worktrees.sh [-C\|--repo <dir>] [--create <branch>] [--base <ref>] [--path <dir>] [--no-fetch] [--remove <path>] [--prune] [--raw\|--raw-output] [-h\|--help]` |
 | `@scripts/wt_test.sh` | Run a command or test suite inside a worktree with execution summary | `bash <skill-dir>/scripts/wt_test.sh <worktree-path> <command...>` |
 
 For merging a base ref into a PR branch inside an isolated worktree, use the `git-merge-strategies` skill (`scripts/pr_sync.sh`), which delegates to these worktree helpers (override the helper location with `GIT_WORKTREES_SCRIPTS` only if needed).
@@ -100,9 +103,13 @@ For merging a base ref into a PR branch inside an isolated worktree, use the `gi
 # Create an isolated worktree for a branch from a specific base ref
 bash <skill-dir>/scripts/worktrees.sh --create <branch> [--base <ref>] [--path <dir>]
 
+# Offline / skip remote fetch during --create
+bash <skill-dir>/scripts/worktrees.sh --create <branch> --base <ref> --no-fetch
+
 # Inspect active and stale worktrees (dry-run by default; --prune removes stale metadata)
-bash <skill-dir>/scripts/worktrees.sh [-C /path/to/repo] [--raw]
+bash <skill-dir>/scripts/worktrees.sh [-C|--repo /path/to/repo] [--raw|--raw-output]
 bash <skill-dir>/scripts/worktrees.sh --prune
+bash <skill-dir>/scripts/worktrees.sh --help
 
 # Remove a linked worktree (preserves dirty trees; --force is not supported)
 bash <skill-dir>/scripts/worktrees.sh --remove <path>

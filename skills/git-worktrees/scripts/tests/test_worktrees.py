@@ -271,11 +271,126 @@ class TestWorktreesScript(unittest.TestCase):
         self.assertIn("origin/develop", res.stdout)
         self.assertTrue(os.path.exists(os.path.join(wt_path, "develop.txt")))
 
-    def test_missing_option_values_fail(self):
-        for flag in ("--remove", "--base", "--create", "--path", "--repo"):
+    def test_create_unfetched_origin_head_fetches_before_resolving(self):
+        origin_bare = os.path.join(self.tmpdir, "origin-unfetched.git")
+        subprocess.run(
+            ["git", "init", "-q", "--bare", "--initial-branch=develop", origin_bare],
+            check=True,
+        )
+        seed = os.path.join(self.tmpdir, "seed")
+        subprocess.run(["git", "init", "-q", "-b", "master", seed], check=True)
+        self.git("config", "user.name", "Test User", cwd=seed)
+        self.git("config", "user.email", "test@example.com", cwd=seed)
+        self.git("remote", "add", "origin", origin_bare, cwd=seed)
+        with open(os.path.join(seed, "README.md"), "w", encoding="utf-8") as f:
+            f.write("base\n")
+        self.git("add", "README.md", cwd=seed)
+        self.git("commit", "-q", "-m", "base", cwd=seed)
+        self.git("push", "-q", "origin", "master", cwd=seed)
+        self.git("checkout", "-q", "-b", "develop", cwd=seed)
+        with open(os.path.join(seed, "dev_only.txt"), "w", encoding="utf-8") as f:
+            f.write("develop\n")
+        self.git("add", "dev_only.txt", cwd=seed)
+        self.git("commit", "-q", "-m", "dev", cwd=seed)
+        self.git("push", "-q", "origin", "develop", cwd=seed)
+
+        # Client clone has origin/HEAD pointing at origin/develop without fetching develop locally yet.
+        client = os.path.join(self.tmpdir, "client")
+        subprocess.run(["git", "init", "-q", "-b", "master", client], check=True)
+        self.git("config", "user.name", "Test User", cwd=client)
+        self.git("config", "user.email", "test@example.com", cwd=client)
+        self.git("remote", "add", "origin", origin_bare, cwd=client)
+        self.git("fetch", "-q", "origin", "master", cwd=client)
+        self.git("checkout", "-q", "-b", "master-tmp", "origin/master", cwd=client)
+        self.git("branch", "-f", "master", "origin/master", cwd=client)
+        self.git("checkout", "-q", "master", cwd=client)
+        self.git("branch", "-D", "master-tmp", cwd=client)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop", cwd=client)
+
+        wt_path = os.path.join(self.tmpdir, "wt-fetched-head")
+        res = self.run_script("--create", "feat/fetched-head", "--path", wt_path, cwd=client)
+        self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
+        self.assertIn("origin/develop", res.stdout)
+        self.assertTrue(os.path.exists(os.path.join(wt_path, "dev_only.txt")))
+
+    def test_create_dangling_origin_head_falls_back_safely(self):
+        origin_bare = os.path.join(self.tmpdir, "origin-dangling.git")
+        subprocess.run(
+            ["git", "init", "-q", "--bare", "--initial-branch=main", origin_bare],
+            check=True,
+        )
+        repo = os.path.join(self.tmpdir, "repo-dangling")
+        subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+        self.git("config", "user.name", "Test User", cwd=repo)
+        self.git("config", "user.email", "test@example.com", cwd=repo)
+        self.git("remote", "add", "origin", origin_bare, cwd=repo)
+        with open(os.path.join(repo, "main.txt"), "w", encoding="utf-8") as f:
+            f.write("main\n")
+        self.git("add", "main.txt", cwd=repo)
+        self.git("commit", "-q", "-m", "main", cwd=repo)
+        self.git("push", "-q", "-u", "origin", "main", cwd=repo)
+        self.git("checkout", "-q", "-b", "stale-local", cwd=repo)
+        with open(os.path.join(repo, "stale.txt"), "w", encoding="utf-8") as f:
+            f.write("stale\n")
+        self.git("add", "stale.txt", cwd=repo)
+        self.git("commit", "-q", "-m", "stale", cwd=repo)
+        self.git("checkout", "-q", "main", cwd=repo)
+        self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/stale-local", cwd=repo)
+
+        # With fetching enabled, dangling origin/HEAD must NOT fall back to stale-local.
+        wt_fetch = os.path.join(self.tmpdir, "wt-dangling-fetch")
+        res_fetch = self.run_script("--create", "feat/dangling-fetch", "--path", wt_fetch, cwd=repo)
+        self.assertEqual(res_fetch.returncode, 0, msg=f"stdout={res_fetch.stdout}\nstderr={res_fetch.stderr}")
+        self.assertIn("origin/main", res_fetch.stdout)
+        self.assertFalse(os.path.exists(os.path.join(wt_fetch, "stale.txt")))
+
+        # Offline (--no-fetch) allows local branch fallback when origin/HEAD points at it.
+        wt_offline = os.path.join(self.tmpdir, "wt-dangling-offline")
+        res_offline = self.run_script(
+            "--create", "feat/dangling-offline", "--path", wt_offline, "--no-fetch", cwd=repo
+        )
+        self.assertEqual(res_offline.returncode, 0, msg=f"stdout={res_offline.stdout}\nstderr={res_offline.stderr}")
+        self.assertIn("stale-local", res_offline.stdout)
+        self.assertTrue(os.path.exists(os.path.join(wt_offline, "stale.txt")))
+
+    def test_missing_option_values_and_dash_prefixed_paths(self):
+        for flag in ("--remove", "--base", "--create", "--path", "--repo", "-C"):
             res = self.run_script(flag)
             self.assertNotEqual(res.returncode, 0, msg=f"Expected failure for {flag}")
             self.assertIn("requires a value", res.stderr, msg=f"flag={flag} stderr={res.stderr}")
+
+        for args in (["--base", ""], ["-C", ""], ["--create", ""]):
+            res = self.run_script(*args)
+            self.assertNotEqual(res.returncode, 0, msg=f"Expected failure for {args}")
+            self.assertIn("requires a value", res.stderr)
+
+        for args in (["--base", "--no-fetch"], ["--create", "--base"]):
+            res = self.run_script(*args)
+            self.assertNotEqual(res.returncode, 0, msg=f"Expected failure for {args}")
+            self.assertIn("cannot start with '-'", res.stderr)
+
+        # Dash-prefixed relative paths must work for --path, --remove, and -C.
+        dash_repo = os.path.join(self.tmpdir, "-dashrepo")
+        subprocess.run(["git", "init", "-q", "-b", "main", dash_repo], check=True)
+        self.git("config", "user.name", "Test User", cwd=dash_repo)
+        self.git("config", "user.email", "test@example.com", cwd=dash_repo)
+        with open(os.path.join(dash_repo, "README.md"), "w", encoding="utf-8") as f:
+            f.write("dash\n")
+        self.git("add", "README.md", cwd=dash_repo)
+        self.git("commit", "-q", "-m", "dash", cwd=dash_repo)
+
+        res_c = self.run_script("-C", "-dashrepo", "--raw", cwd=self.tmpdir)
+        self.assertEqual(res_c.returncode, 0, msg=res_c.stderr)
+
+        res_create = self.run_script(
+            "--create", "feat/dash-wt", "--base", "main", "--path", "-wtdir", "--no-fetch", cwd=self.repo
+        )
+        self.assertEqual(res_create.returncode, 0, msg=f"stdout={res_create.stdout}\nstderr={res_create.stderr}")
+        self.assertTrue(os.path.isdir(os.path.join(self.repo, "-wtdir")))
+
+        res_remove = self.run_script("--remove", "-wtdir", cwd=self.repo)
+        self.assertEqual(res_remove.returncode, 0, msg=f"stdout={res_remove.stdout}\nstderr={res_remove.stderr}")
+        self.assertFalse(os.path.exists(os.path.join(self.repo, "-wtdir")))
 
 
 if __name__ == "__main__":
