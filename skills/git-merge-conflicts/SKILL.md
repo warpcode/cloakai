@@ -30,12 +30,12 @@ Guide for detecting, resolving, aborting, and recovering from Git conflicts duri
 Run the bundled `@scripts/merge_state.sh` script as the **first** call before reading diffs or reconstructing state with multiple `git` commands:
 
 ```bash
-bash <skill-dir>/scripts/merge_state.sh
+bash <skill-dir>/scripts/merge_state.sh [--raw|--raw-output] [-h|--help]
 ```
 
 | Signal | Command | Meaning |
 |---|---|---|
-| In-progress state and conflict triage | `bash <skill-dir>/scripts/merge_state.sh` | Detects operation, conflicting files, and abort/continue commands in one call |
+| In-progress state and conflict triage | `bash <skill-dir>/scripts/merge_state.sh` | Detects operation, conflicting files, and abort/continue commands in one call (`--raw`/`--raw-output` prints `git status --porcelain=v2`; `-h`/`--help` shows usage) |
 | Merge conflict status | `git status` | Lists files in `both modified` or `unmerged` state |
 | Conflict markers | `git diff` / `git diff <file>` | Shows `<<<<<<<`, `=======`, and `>>>>>>>` blocks |
 | Unmerged paths only | `git diff --name-only --diff-filter=U` | Prints conflicting filenames only |
