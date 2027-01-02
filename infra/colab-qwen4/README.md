@@ -21,17 +21,41 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
 
 `ssh-agent` keys (`ssh-add -L`) work automatically: if no `~/.ssh/id_ed25519.pub` or `id_ecdsa.pub` exists, the runner exports the first Ed25519/ECDSA **public** key to a temporary `0600` `.pub` file (deleted on exit) and passes `-o IdentitiesOnly=yes`. Google Colab rejects RSA (`id_rsa`).
 
+### Running a CPU keeper alongside the L4 keeper
+
+Use a separate session name and local port so both keepers can run at once (a Colab runtime has one accelerator, so CPU needs its own session):
+
+```sh
+python3 infra/colab-qwen4/deploy_qwen4.py \
+  --session qwen4-cpu \
+  --gpu CPU \
+  --high-mem \
+  --quant iq2-xxs \
+  --spec-type draft-mtp \
+  --spec-draft-n-max 2 \
+  --local-port 8083 \
+  --port 18080 \
+  --idle-minutes 60
+```
+
+- `--gpu CPU` creates a CPU runtime by omitting `--gpu` from `colab new`.
+- `--local-port` must differ from the L4 keeper's local port (e.g. `8082` → `8083`).
+- `--port` is the port inside the CPU runtime's own VM; it can stay `18080` because the VM is separate, or be changed if desired.
+- The CPU tier defaults to `32k` context, `-np 1`, CPU-only flags (no `-ngl`/GPU MoE cache flags), and uses the same `--high-mem` setting.
+- CPU prefill defaults to `--threads 6 --threads-batch 8 --batch-size 2048 --ubatch-size 2048` (generation stays at 6 threads; prompt processing uses all 8 vCPUs and a larger ubatch).
+- Measured on Colab CPU High-RAM (8 vCPUs / 4 cores): `iq2-xxs` with `--spec-type draft-mtp --spec-draft-n-max 2` was best overall (~9 tok/s normal decode, ~12 tok/s on repetitive output, ~28 tok/s baseline prefill → ~34.5 tok/s with the CPU batch/ubatch tuning). `ngram-simple` added overhead on CPU, and `--load-mode none` had a much slower cold start with no measurable decode gain, so the CPU example keeps fast mmap loading.
+
 ## CLI flags & environment variables
 
 | Flag / Env var | Default | Notes |
 | --- | --- | --- |
 | `--session` | `qwen4` | Colab session name (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |
-| `--gpu` | `L4` | Colab GPU type (e.g. `L4`, `T4`, `A100`); if `L4` is unavailable, falls back to `T4` with the same High-RAM setting |
+| `--gpu` | `L4` | Colab GPU type (e.g. `L4`, `T4`, `A100`); `CPU` creates a CPU-only runtime (omits `--gpu` from `colab new`); if `L4` is unavailable, falls back to `T4` with the same High-RAM setting |
 | `--high-mem` / `--no-high-mem` | enabled | Request High-RAM VM (applies to both `L4` and the `T4` fallback; keep enabled on T4) |
-| `--quant` | `iq4-xs` | One of `iq1-m`, `iq2-xxs`, `iq2-m`, `iq3-xxs`, `iq4-xs`, `q4-k-m` |
+| `--quant` | auto | One of `iq1-m`, `iq2-xxs`, `iq2-m`, `iq3-xxs`, `iq4-xs`, `iq4-nl`, `q3-k-xl`, `q4-k-m`; auto picks **`iq4-xs` (`UD-IQ4_XS`) for L4/T4/CPU** and **`iq4-nl` (`UD-IQ4_NL`) for higher GPUs (A100/H100/G4)** |
 | `--ctx-size` | auto by VRAM | Override `llama-server` `--ctx-size` |
 | `--parallel`, `-np` | `4` (GPU) / `1` (CPU) | Parallel slots sharing unified KV (`--kv-unified` when `> 1`) |
-| `--local-port` | `8080` | Local `ActivityProxy` port (`127.0.0.1`); pass `8082` alongside `cloakai-llama` |
+| `--local-port` | `8080` | Local `ActivityProxy` port (`127.0.0.1`); pass a different port (e.g. `8082` or `8083`) to run alongside `cloakai-llama` or another Colab keeper |
 | `--port` | `18080` | Remote Colab `llama-server` port (Colab occupies `:8080`) |
 | `--idle-minutes` | `60` | Destroy VM after N minutes without `POST` inference (`0` disables) |
 | `--interval` | `15` | Health reconcile loop interval in seconds |
@@ -58,17 +82,19 @@ All quants pull from `unsloth/Qwen4-35B-A3B-GGUF` (shard 1 = model/experts, shar
 - `iq2-xxs`: `(0, 0)`
 - `iq2-m`: `(6, 1024)`
 - `iq3-xxs`: `(12, 1024)`
-- `iq4-xs`: `(24, 1024)` *(default)*
+- `iq4-xs`: `(24, 1024)` *(default for L4/T4/CPU)*
+- `iq4-nl`: `(28, 1024)`
+- `q3-k-xl`: `(20, 1024)`
 - `q4-k-m`: `(32, 1024)`
 
 ## The 6 rules
 
 1. **Idle ≥ `--idle-minutes` (default `60`)** → `colab stop` (zero compute cost until next `POST` inference request).
-2. **No session** → `colab new -s <session> --gpu <gpu> [--high-mem]` (defaults to `L4`; if `L4` is unavailable, falls back to `T4` while keeping `--high-mem` so it stays on **T4 High-RAM**).
+2. **No session** → stop any orphaned server-side assignments (`[?]` entries reported by `colab sessions`), then `colab new -s <session> --gpu <gpu> [--high-mem]` (defaults to `L4`; if `L4` is unavailable, falls back to `T4` while keeping `--high-mem` so it stays on **T4 High-RAM**). A failed/timed-out `colab new` is also reconciled so a server-side allocation the CLI left behind is stopped before retrying; an allocation refused with HTTP `412` triggers an orphan cleanup and one retry on the same GPU.
 3. **No binary / model** → downloads prebuilt Ubuntu x64 CUDA tarball (`<= host driver`, e.g. `cuda-12.8` on Colab's CUDA `13.0` driver) + `unsloth/Qwen4-35B-A3B-GGUF` via HF Xet (anonymous fallback on HTTP `401`) in parallel.
-4. **Server not running** → starts `llama-server` on remote `:18080` (Colab occupies `:8080`) with **512k (`524288`) unified KV context on A100/L4** (T4: `256k`; the model's native context is 1M and the shared `q4_0` KV pool is only ~5.6 KiB/token), **`-np 4` parallel slots on A100/L4 (`-np 2` on T4)** (override via `--parallel`), 6 CPU threads (`--threads 6 --threads-batch 6`), and tuned T4 flags (`--kv-unified --no-warmup -fa on --metrics -ctk q4_0 -ctv q4_0 --ubatch-size 1024 --no-reasoning-preserve`). Recent llama.cpp builds get `--moe-cache-fit` (auto-picks CPU MoE placement, GPU MoE cache, batches from free VRAM/CPUs; because `--fit` owns placement, `-ngl` and `-ot` are omitted in fit mode), `--moe-cache-cpu-share 0.5`, and `--spec-type draft-mtp,ngram-simple` (Qwen4's built-in MTP/next-token head plus n-gram speculation). Model loading defaults to `--load-mode mmap --lazy-mode on` for fast startup (host experts are mapped, not read eagerly). `--moe-cache-warmup` defaults to `on` (prefills the ~7.4 GiB GPU MoE cache; disabling it makes the first prompt dramatically slower without avoiding the MTP setup delay). `--spec-type` defaults to `draft-mtp,ngram-simple`; disabling MTP (`--spec-type ngram-simple`) cuts llama-server load from ~2m45s to ~16s, but drops decode from ~32 tok/s to ~7.6 tok/s. Use `--load-mode none` to pin/load all host experts into RAM for potentially faster decode/host-tier caching, at the cost of several minutes of extra startup time; `--load-mode auto` lets llama.cpp's fit logic choose. If fit still fails or CUDA runs out of memory, the launcher falls back to manual `-ngl 99 -ot per_layer_token_embd=CPU --n-cpu-moe N` / no MoE cache without shrinking context size or parallel slots.
+4. **Server not running** → starts `llama-server` on remote `:18080` (Colab occupies `:8080`) with `--alias Qwen4-35B-A3B` (so `/v1/models` and responses expose `Qwen4-35B-A3B` regardless of quant), **512k (`524288`) unified KV context on A100/L4** (T4: `256k`; the model's native context is 1M and the shared `q4_0` KV pool is only ~5.6 KiB/token), **`-np 4` parallel slots on A100/L4 (`-np 2` on T4)** (override via `--parallel`), 6 CPU threads (`--threads 6 --threads-batch 6`), and tuned T4 flags (`--kv-unified --no-warmup -fa on --metrics -ctk q4_0 -ctv q4_0 --ubatch-size 1024 --no-reasoning-preserve`). Recent llama.cpp builds get `--moe-cache-fit` (auto-picks CPU MoE placement, GPU MoE cache, batches from free VRAM/CPUs; because `--fit` owns placement, `-ngl` and `-ot` are omitted in fit mode), `--moe-cache-cpu-share 0.5`, and `--spec-type draft-mtp,ngram-simple` (Qwen4's built-in MTP/next-token head plus n-gram speculation). Model loading defaults to `--load-mode mmap --lazy-mode on` for fast startup (host experts are mapped, not read eagerly). `--moe-cache-warmup` defaults to `on` (prefills the ~7.4 GiB GPU MoE cache; disabling it makes the first prompt dramatically slower without avoiding the MTP setup delay). `--spec-type` defaults to `draft-mtp,ngram-simple`; disabling MTP (`--spec-type ngram-simple`) cuts llama-server load from ~2m45s to ~16s, but drops decode from ~32 tok/s to ~7.6 tok/s. Use `--load-mode none` to pin/load all host experts into RAM for potentially faster decode/host-tier caching, at the cost of several minutes of extra startup time; `--load-mode auto` lets llama.cpp's fit logic choose. If fit still fails or CUDA runs out of memory, the launcher falls back to manual `-ngl 99 -ot per_layer_token_embd=CPU --n-cpu-moe N` / no MoE cache without shrinking context size or parallel slots.
 5. **Port not forwarded** → opens `ssh -N -L` via `colab ssh --proxy-mode --force` with keepalives (`ControlMaster=no`, `ControlPath=none`, `ExitOnForwardFailure=yes`, `ServerAliveInterval=15`).
-6. **Broken (`3` consecutive failures)** → `colab stop` + rebuild from rule 2 (guarded by `--max-rebuilds`).
+6. **Broken (`3` consecutive failures)** → `colab stop` (plus orphan cleanup via `colab sessions`) + rebuild from rule 2 (guarded by `--max-rebuilds`).
 
 ## How real-activity idle detection works
 

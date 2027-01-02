@@ -211,7 +211,8 @@ class TestSixRuleKeeper(unittest.TestCase):
         )
         self.assertEqual(keeper.step(), "ready")
         self.assertTrue(proxy.ready_event.is_set())
-        self.assertTrue(any(c[:4] == ["colab", "new", "-s", "qwen4"] and "--high-mem" in c for c in cmds))
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual(creates, [["colab", "new", "-s", "qwen4", "--gpu", "L4"]])
         self.assertTrue(any(c[:2] == ["colab", "upload"] and c[-1] == dq.DEFAULT_REMOTE_SCRIPT for c in cmds))
         self.assertTrue(any(c[:2] == ["colab", "exec"] and "--timeout" in c and "0" in c for c in cmds))
         # HF_TOKEN never appears in argv.
@@ -265,7 +266,57 @@ class TestSixRuleKeeper(unittest.TestCase):
         self.assertEqual(keeper.step(), "ready")
         creates = [c for c in cmds if c[:2] == ["colab", "new"]]
         self.assertEqual([c[c.index("--gpu") + 1] for c in creates], ["L4", "T4"])
-        self.assertTrue(all("--high-mem" in c for c in creates))
+        self.assertNotIn("--high-mem", creates[0])
+        self.assertIn("--high-mem", creates[1])
+
+    def test_g4_omits_unsupported_high_mem_flag(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", gpu="G4", high_mem=True),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual(creates, [["colab", "new", "-s", "qwen4", "--gpu", "G4"]])
+
+    def test_cpu_runtime_omits_gpu_flag_and_keeps_high_mem(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4-cpu", gpu="CPU", local_port=18083, remote_port=18081),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual(len(creates), 1)
+        self.assertNotIn("--gpu", creates[0])
+        self.assertNotIn("CPU", creates[0])
+        self.assertIn("--high-mem", creates[0])
 
     def test_idle_destroys_session_and_post_wakes(self) -> None:
         cmds: list[list[str]] = []
@@ -331,6 +382,169 @@ class TestSixRuleKeeper(unittest.TestCase):
         keeper._stop_session()
         self.assertIn(["colab", "stop", "-s", "qwen4"], cmds)
         self.assertIn(["colab", "sessions"], cmds)
+
+    def test_parse_colab_sessions_including_orphans(self) -> None:
+        text = (
+            "[?] gpu-t4-hm-ut-ass1a0-3ld7zu5fnzcbx | Hardware: T4 | Shape: High-RAM | Variant: GPU\n"
+            "[qwen4] gpu-l4-s-ut-ass1b0-abc | Hardware: L4 | Shape: Standard | Variant: GPU\n"
+            "[colab] No active sessions found on server.\n"
+        )
+        self.assertEqual(
+            dq.parse_colab_sessions(text),
+            [
+                ("?", "gpu-t4-hm-ut-ass1a0-3ld7zu5fnzcbx"),
+                ("qwen4", "gpu-l4-s-ut-ass1b0-abc"),
+            ],
+        )
+
+    def test_create_cleans_orphaned_session_before_allocating(self) -> None:
+        cmds: list[list[str]] = []
+        sessions_calls = [0]
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                sessions_calls[0] += 1
+                if sessions_calls[0] == 1:
+                    return subprocess.CompletedProcess(
+                        args=cmd,
+                        returncode=0,
+                        stdout="[?] gpu-t4-orphan | Hardware: T4 | Shape: High-RAM | Variant: GPU\n",
+                        stderr="",
+                    )
+                return self._ok()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        stop_orphan = cmds.index(["colab", "stop", "-s", "gpu-t4-orphan"])
+        create = cmds.index(["colab", "new", "-s", "qwen4", "--gpu", "L4"])
+        self.assertLess(stop_orphan, create)
+
+    def test_allocation_refused_stops_orphan_and_retries_same_gpu(self) -> None:
+        cmds: list[list[str]] = []
+        sessions_calls = [0]
+        new_calls = [0]
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                sessions_calls[0] += 1
+                if sessions_calls[0] == 2:
+                    return subprocess.CompletedProcess(
+                        args=cmd,
+                        returncode=0,
+                        stdout="[?] gpu-t4-orphan | Hardware: T4 | Shape: High-RAM | Variant: GPU\n",
+                        stderr="",
+                    )
+                return self._ok()
+            if cmd[:2] == ["colab", "new"]:
+                new_calls[0] += 1
+                if new_calls[0] == 1:
+                    return subprocess.CompletedProcess(
+                        args=cmd,
+                        returncode=1,
+                        stdout="[colab] Creating session 'qwen4'...\n",
+                        stderr=(
+                            "[colab] Allocation refused (precondition failed). This can mean "
+                            "too many active sessions, or a temporary usage or capacity limit.\n"
+                        ),
+                    )
+                return self._ok()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual([c[c.index("--gpu") + 1] for c in creates], ["L4", "L4"])
+        self.assertIn(["colab", "stop", "-s", "gpu-t4-orphan"], cmds)
+
+    def test_timed_out_create_cleans_orphan_before_fallback(self) -> None:
+        cmds: list[list[str]] = []
+        sessions_calls = [0]
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                sessions_calls[0] += 1
+                if sessions_calls[0] == 2:
+                    return subprocess.CompletedProcess(
+                        args=cmd,
+                        returncode=0,
+                        stdout="[?] gpu-l4-orphan | Hardware: L4 | Shape: Standard | Variant: GPU\n",
+                        stderr="",
+                    )
+                return self._ok()
+            if cmd[:2] == ["colab", "new"] and "L4" in cmd:
+                raise subprocess.TimeoutExpired(cmd, dq.SESSION_CREATE_TIMEOUT)
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        stop_orphan = cmds.index(["colab", "stop", "-s", "gpu-l4-orphan"])
+        t4_create = cmds.index(["colab", "new", "-s", "qwen4", "--gpu", "T4", "--high-mem"])
+        self.assertLess(stop_orphan, t4_create)
+
+    def test_stop_session_stops_orphaned_endpoint(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "stop"] and cmd[-1] == "qwen4":
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                return subprocess.CompletedProcess(
+                    args=cmd,
+                    returncode=0,
+                    stdout="[?] gpu-t4-orphan | Hardware: T4 | Shape: High-RAM | Variant: GPU\n",
+                    stderr="",
+                )
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            health_fn=lambda _u: False,
+        )
+        keeper._stop_session()
+        self.assertIn(["colab", "stop", "-s", "qwen4"], cmds)
+        self.assertIn(["colab", "stop", "-s", "gpu-t4-orphan"], cmds)
 
     def test_stream_command_aborts_when_colab_connection_lost(self) -> None:
         proxy = dq.ActivityProxy(0, 1)
@@ -501,7 +715,7 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
             "--load-mode", "--lazy-mode", "-fa", "-np", "--kv-unified", "-ot",
             "--threads", "--threads-batch", "--ubatch-size", "--no-reasoning-preserve",
             "--no-warmup", "--metrics", "--spec-type", "--moe-cache-fit",
-            "--moe-cache-cpu-share",
+            "--moe-cache-cpu-share", "--alias",
         }
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
@@ -528,6 +742,7 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
         self.assertEqual(cmd[cmd.index("--moe-cache-cpu-share") + 1], "0.5")
         self.assertIn("--moe-cache-fit", cmd)
         self.assertIn("--no-reasoning-preserve", cmd)
+        self.assertEqual(cmd[cmd.index("--alias") + 1], "Qwen4-35B-A3B")
         self.assertNotIn("-ngl", cmd)
         self.assertNotIn("-ot", cmd)
         self.assertNotIn("--n-cpu-moe", cmd)
@@ -568,6 +783,64 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
         self.assertEqual(first[first.index("--moe-cache-mib") + 1], "1024")
         self.assertEqual(second[second.index("--n-cpu-moe") + 1], "32")
         self.assertNotIn("--moe-cache-mib", second)
+
+    def test_start_server_cpu_defaults(self) -> None:
+        captured: list[list[str]] = []
+
+        def fake_popen(cmd, **kw):
+            captured.append(cmd)
+            return _FakeProc(True)
+
+        modern_flags = {
+            "--load-mode", "--lazy-mode", "-fa", "-np", "--kv-unified", "-ot",
+            "--threads", "--threads-batch", "--batch-size", "--ubatch-size",
+            "--no-reasoning-preserve", "--no-warmup", "--metrics", "--spec-type",
+            "--moe-cache-fit", "--moe-cache-cpu-share", "--n-cpu-moe",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            with (
+                mock.patch.object(dq, "detect_gpu", return_value=("CPU", 0, 51.0, 12, 0)),
+                mock.patch.object(dq.os, "cpu_count", return_value=8),
+                mock.patch.object(dq, "_llama_flags", return_value=modern_flags),
+                mock.patch.object(dq.subprocess, "Popen", side_effect=fake_popen),
+                mock.patch.object(dq, "is_server_running", return_value=True),
+            ):
+                dq.start_server("iq4-xs", work / "llama-server", work / "m.gguf", port=18081, work_dir=work)
+
+        cmd = captured[0]
+        self.assertEqual(cmd[cmd.index("--port") + 1], "18081")
+        self.assertEqual(cmd[cmd.index("--ctx-size") + 1], "32768")
+        self.assertEqual(cmd[cmd.index("-np") + 1], "1")
+        self.assertEqual(cmd[cmd.index("--threads") + 1], "6")
+        self.assertEqual(cmd[cmd.index("--threads-batch") + 1], "8")
+        self.assertEqual(cmd[cmd.index("--batch-size") + 1], "2048")
+        self.assertEqual(cmd[cmd.index("--ubatch-size") + 1], "2048")
+        self.assertNotIn("-ngl", cmd)
+        self.assertNotIn("--moe-cache-fit", cmd)
+        self.assertNotIn("--moe-cache-cpu-share", cmd)
+        self.assertNotIn("-ot", cmd)
+        self.assertNotIn("--n-cpu-moe", cmd)
+
+    def test_default_quant_by_gpu_tier(self) -> None:
+        self.assertEqual(dq.parse_args(["--gpu", "L4"]).quant, "iq4-xs")
+        self.assertEqual(dq.parse_args(["--gpu", "T4"]).quant, "iq4-xs")
+        self.assertEqual(dq.parse_args(["--gpu", "CPU"]).quant, "iq4-xs")
+        self.assertEqual(dq.parse_args(["--gpu", "A100"]).quant, "iq4-nl")
+        self.assertEqual(dq.parse_args(["--gpu", "H100"]).quant, "iq4-nl")
+        self.assertEqual(dq.parse_args(["--gpu", "L4", "--quant", "iq4-nl"]).quant, "iq4-nl")
+
+    def test_parse_args_cpu_and_custom_ports(self) -> None:
+        args = dq.parse_args([
+            "--session", "qwen4-cpu", "--gpu", "CPU", "--local-port", "18083",
+            "--port", "18081", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2",
+        ])
+        self.assertEqual(args.gpu, "CPU")
+        self.assertEqual(args.session, "qwen4-cpu")
+        self.assertEqual(args.local_port, 18083)
+        self.assertEqual(args.port, 18081)
+        self.assertEqual(args.spec_type, "draft-mtp")
+        self.assertEqual(args.spec_draft_n_max, 2)
 
     def test_next_oom_fallback_progresses_then_stops(self) -> None:
         self.assertEqual(dq._next_oom_fallback(16, 1024, 262144, 2, True), (24, 0, 262144, 2))

@@ -2,7 +2,7 @@
 """Minimal self-healing Colab deployer for Qwen4-35B-A3B (6-rule loop).
 
   1. if idle >= 60 min       -> colab stop (zero cost, wakes on next POST)
-  2. if no session           -> colab new --gpu L4 --high-mem (fallback to T4 High-RAM)
+  2. if no session           -> colab new --gpu L4 --high-mem (fallback to T4 High-RAM; --gpu CPU omits --gpu)
   3. if no binary/model      -> install cuda-12.8 llama-server + HF Xet GGUF
   4. if server not running   -> start llama-server on :18080 (full GPU on L4/T4)
   5. if port not forwarded   -> ssh -N -L via colab ssh --proxy-mode --force
@@ -41,12 +41,20 @@ from pathlib import Path
 from typing import Any, Callable
 
 DEFAULT_REPO = "unsloth/Qwen4-35B-A3B-GGUF"
+MODEL_ALIAS = "Qwen4-35B-A3B"
 DEFAULT_WORK_DIR = Path("/content")
 DEFAULT_REMOTE_PORT = 18080
 DEFAULT_REMOTE_SCRIPT = "/content/deploy_qwen4.py"
 DEFAULT_REMOTE_TOKEN = "/content/.hf_token"
 GITHUB_RELEASES_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases"
 SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+# `colab new` can legitimately take 1-3 min plus internal retries/backoff.
+SESSION_CREATE_TIMEOUT = 300.0
+_COLAB_SESSION_LINE_RE = re.compile(r"^\[([^\]]+)\]\s+([^\s|]+)\s*\|")
+# Accelerators that only offer one machine shape. The CLI ignores --high-mem
+# for L4, but G4 is missing from its HIGH_MEM_ONLY_ACCELERATORS set, so passing
+# --high-mem there sends shape=hm and the backend rejects it with HTTP 400.
+_SINGLE_SHAPE_GPUS = frozenset({"L4", "G4"})
 
 # Verified Hugging Face directory globs inside unsloth/Qwen4-35B-A3B-GGUF.
 # Shard 1 holds model+experts; shard 2 holds the ~11 GB IQ4_NL engram table.
@@ -56,6 +64,8 @@ QUANTS: dict[str, tuple[str, ...]] = {
     "iq2-m": ("UD-IQ2_M/*.gguf",),
     "iq3-xxs": ("UD-IQ3_XXS/*.gguf",),
     "iq4-xs": ("UD-IQ4_XS/*.gguf",),
+    "iq4-nl": ("UD-IQ4_NL/*.gguf",),
+    "q3-k-xl": ("UD-Q3_K_XL/*.gguf",),
     "q4-k-m": ("UD-Q4_K_M/*.gguf",),
 }
 
@@ -67,6 +77,8 @@ T4_CPU_MOE: dict[str, tuple[int, int]] = {
     "iq2-m": (6, 1024),
     "iq3-xxs": (12, 1024),
     "iq4-xs": (24, 1024),
+    "iq4-nl": (28, 1024),
+    "q3-k-xl": (20, 1024),
     "q4-k-m": (32, 1024),
 }
 
@@ -107,6 +119,32 @@ def _fmt_err(exc: Exception) -> str:
     return "\n".join(out)
 
 
+def _is_allocation_refused(exc: Exception) -> bool:
+    """True when `colab new` failed with HTTP 412 precondition failed."""
+    texts = [str(exc)]
+    if isinstance(exc, subprocess.CalledProcessError):
+        for raw in (exc.stdout, exc.stderr):
+            if raw:
+                texts.append(raw.decode("utf-8", "replace") if isinstance(raw, bytes) else raw)
+    text = "\n".join(texts).lower()
+    return "allocation refused" in text or "precondition failed" in text
+
+
+def parse_colab_sessions(text: str) -> list[tuple[str, str]]:
+    """Parse `colab sessions` output into ``(local_name, endpoint)`` pairs.
+
+    Locally-tracked sessions appear as ``[name] endpoint | ...`` while
+    server-side assignments with no local state (orphans) appear as
+    ``[?] endpoint | ...``.
+    """
+    sessions: list[tuple[str, str]] = []
+    for line in text.splitlines():
+        m = _COLAB_SESSION_LINE_RE.match(line.strip())
+        if m:
+            sessions.append((m.group(1), m.group(2)))
+    return sessions
+
+
 def _http_ok(url: str, timeout: float = 3.0) -> bool:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
@@ -133,6 +171,19 @@ def _validate_session(name: str) -> str:
     if not SESSION_RE.match(cleaned):
         raise ValueError(f"Invalid session name: {name!r}")
     return cleaned
+
+
+def _is_cpu_gpu(gpu: str) -> bool:
+    """Return True when the requested Colab runtime is CPU-only."""
+    return gpu.strip().upper() in ("", "CPU", "NONE")
+
+
+def default_quant_for_gpu(gpu: str) -> str:
+    """Default quant tier: UD-IQ4_XS on L4/T4/CPU, UD-IQ4_NL on higher GPUs."""
+    upper = gpu.strip().upper()
+    if upper in ("", "CPU", "NONE", "T4", "L4"):
+        return "iq4-xs"
+    return "iq4-nl"
 
 
 def _parse_cuda_ver(text: str) -> tuple[int, int] | None:
@@ -479,13 +530,15 @@ def start_server(
     load_mode: str = "mmap",
     moe_cache_warmup: str = "on",
     spec_types: str = "draft-mtp,ngram-simple",
+    spec_draft_n_max: int | None = None,
 ) -> int:
     """Start llama-server detached with hardware-tuned flags and wait for /health.
 
     If CUDA runs out of memory while reserving compute buffers, retry with more
     MoE layers offloaded to CPU RAM while preserving context size and parallelism.
     """
-    _, vram_mib, _, _, _ = detect_gpu()
+    gpu_name, vram_mib, _, _, _ = detect_gpu()
+    is_cpu = vram_mib <= 0 or gpu_name.strip().upper() == "CPU"
     # Qwen4-35B-A3B has a native 1M context; the shared q4_0 KV pool is only
     # ~5.6 KiB/token, so 512k costs ~2.8 GiB regardless of parallel slots.
     # T4 stays at 256k: its measured ~2 GiB free VRAM can't absorb +1.4 GiB.
@@ -497,7 +550,7 @@ def start_server(
         n_cpu_moe, cache_mib = T4_CPU_MOE.get(quant, (6, 1024))
         ctx, ctk, ctv, offload_engram = 262144, "q4_0", "q4_0", True
     else:
-        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 32768, 0, 0, "q4_0", "q4_0", True
+        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 32768, 0, 0, "q4_0", "q4_0", not is_cpu
 
     # --kv-unified shares one KV pool across slots, so extra parallel slots
     # cost compute buffers, not KV memory; keep np high on GPU tiers.
@@ -511,6 +564,9 @@ def start_server(
         effective_parallel = 1
     ctx = ctx_size or ctx
     cpu_threads = max(1, min(6, os.cpu_count() or 6))
+    # CPU prompt processing benefits from all SMT threads plus a larger ubatch;
+    # generation stays at 6 threads to avoid SMT contention.
+    cpu_batch_threads = max(1, min(8, os.cpu_count() or cpu_threads)) if is_cpu else cpu_threads
 
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = f"{binary.parent}:{env.get('LD_LIBRARY_PATH', '')}".rstrip(":")
@@ -521,7 +577,7 @@ def start_server(
         env.pop("LLAMA_MOE_CACHE_WARMUP", None)
     flags = _llama_flags(binary, env)
     can_offload_moe = "--n-cpu-moe" in flags
-    use_fit = "--moe-cache-fit" in flags
+    use_fit = not is_cpu and "--moe-cache-fit" in flags
     spec_type = spec_types if "--spec-type" in flags and spec_types not in ("", "none") else None
 
     def _build_cmd(
@@ -538,9 +594,13 @@ def start_server(
             "--ctx-size", str(ctx_len),
             "--cache-type-k", ctk, "--cache-type-v", ctv,
         ]
+        if "--alias" in flags:
+            cmd.extend(["--alias", MODEL_ALIAS])
+        elif "-a" in flags:
+            cmd.extend(["-a", MODEL_ALIAS])
         # --moe-cache-fit needs to pick GPU layer count itself; an explicit
-        # -ngl makes its memory fitting abort.
-        if not fit:
+        # -ngl makes its memory fitting abort. CPU-only runtimes stay on CPU.
+        if not fit and not is_cpu:
             cmd.extend(["-ngl", "99"])
         # mmap keeps startup fast (host experts are not read until needed);
         # `none` pins/loads the whole model up front, which can add minutes.
@@ -565,10 +625,19 @@ def start_server(
         elif "-t" in flags:
             cmd.extend(["-t", str(cpu_threads)])
         if "--threads-batch" in flags:
-            cmd.extend(["--threads-batch", str(cpu_threads)])
+            cmd.extend(["--threads-batch", str(cpu_batch_threads)])
         elif "-tb" in flags:
-            cmd.extend(["-tb", str(cpu_threads)])
-        if vram_mib >= 13000:
+            cmd.extend(["-tb", str(cpu_batch_threads)])
+        if is_cpu:
+            if "--batch-size" in flags:
+                cmd.extend(["--batch-size", "2048"])
+            elif "-b" in flags:
+                cmd.extend(["-b", "2048"])
+            if "--ubatch-size" in flags:
+                cmd.extend(["--ubatch-size", "2048"])
+            elif "-ub" in flags:
+                cmd.extend(["-ub", "2048"])
+        elif vram_mib >= 13000:
             if "--ubatch-size" in flags:
                 cmd.extend(["--ubatch-size", "1024"])
             elif "-ub" in flags:
@@ -581,6 +650,8 @@ def start_server(
             cmd.append("--metrics")
         if spec and "--spec-type" in flags:
             cmd.extend(["--spec-type", spec])
+            if spec_draft_n_max is not None and "--spec-draft-n-max" in flags:
+                cmd.extend(["--spec-draft-n-max", str(spec_draft_n_max)])
         if fit and "--moe-cache-fit" in flags:
             cmd.append("--moe-cache-fit")
             if "--moe-cache-cpu-share" in flags:
@@ -667,6 +738,7 @@ def ensure_remote_ready(
     load_mode: str = "mmap",
     moe_cache_warmup: str = "on",
     spec_types: str = "draft-mtp,ngram-simple",
+    spec_draft_n_max: int | None = None,
     hf_token: str | None = None,
     hf_token_file: Path | None = None,
     work_dir: Path = DEFAULT_WORK_DIR,
@@ -692,6 +764,7 @@ def ensure_remote_ready(
         load_mode=load_mode,
         moe_cache_warmup=moe_cache_warmup,
         spec_types=spec_types,
+        spec_draft_n_max=spec_draft_n_max,
         work_dir=work_dir,
     )
 
@@ -1078,6 +1151,7 @@ class KeeperConfig:
     load_mode: str = "mmap"
     moe_cache_warmup: str = "on"
     spec_types: str = "draft-mtp,ngram-simple"
+    spec_draft_n_max: int | None = None
     local_port: int = 8080
     remote_port: int = DEFAULT_REMOTE_PORT
     idle_minutes: float = 60.0
@@ -1222,18 +1296,73 @@ class ColabKeeper:
             self._sleep(1.0)
         return False
 
+    def _list_server_sessions(self) -> list[tuple[str, str]]:
+        """Run `colab sessions`, which syncs/prunes local state and lists server assignments."""
+        try:
+            proc = self._run(["colab", "sessions"], check=False, capture=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            _log(f"Could not list Colab sessions: {_fmt_err(exc)}")
+            return []
+        if proc.returncode != 0:
+            err = subprocess.CalledProcessError(
+                proc.returncode, ["colab", "sessions"], output=proc.stdout, stderr=proc.stderr
+            )
+            _log(f"Could not list Colab sessions: {_fmt_err(err)}")
+            return []
+        return parse_colab_sessions(proc.stdout or "")
+
+    def _stop_colab_endpoint(self, endpoint: str) -> bool:
+        cmd = ["colab", "stop", "-s", endpoint]
+        try:
+            proc = self._run(cmd, check=False, capture=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            _log(f"Failed to stop orphaned Colab session {endpoint!r}: {_fmt_err(exc)}")
+            return False
+        if proc.returncode != 0:
+            err = subprocess.CalledProcessError(
+                proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr
+            )
+            _log(f"Failed to stop orphaned Colab session {endpoint!r}: {_fmt_err(err)}")
+            return False
+        _log(f"Stopped orphaned Colab session {endpoint!r}.")
+        return True
+
+    def _cleanup_orphaned_sessions(self, *, reason: str, include_named: bool = False) -> int:
+        """Stop server-side assignments with no usable local session state.
+
+        Orphaned assignments occupy the account's active-session slot and make
+        new `colab new` allocations fail with HTTP 412. ``colab stop --all``
+        only iterates local sessions, so orphans must be stopped by endpoint.
+        """
+        targets: list[str] = []
+        for name, endpoint in self._list_server_sessions():
+            if name == "?" or (include_named and name == self.cfg.session):
+                targets.append(endpoint)
+        if not targets:
+            return 0
+        _log(f"Found {len(targets)} orphaned Colab session(s) ({reason}); stopping...")
+        stopped = 0
+        for endpoint in targets:
+            if self._stop_colab_endpoint(endpoint):
+                stopped += 1
+        return stopped
+
     def _stop_session(self) -> None:
         self._stop_ssh()
         self.proxy.ready_event.clear()
         proc = self._run(["colab", "stop", "-s", self.cfg.session], check=False, capture=True, timeout=60)
         if proc.returncode != 0:
             # google-colab-cli leaves stale local session entries if unassign
-            # returns 404; `colab sessions` syncs against the backend and prunes them.
+            # returns 404; `colab sessions` syncs against the backend and prunes
+            # them, and exposes any orphaned server-side assignments as `[?]`.
             _log(
                 f"colab stop for session {self.cfg.session!r} failed (exit {proc.returncode}); "
-                "syncing/pruning stale local session state..."
+                "syncing/pruning stale local session state and stopping orphaned server-side sessions..."
             )
-            self._run(["colab", "sessions"], check=False, capture=True, timeout=30)
+            self._cleanup_orphaned_sessions(
+                reason=f"after failed `colab stop -s {self.cfg.session}`",
+                include_named=True,
+            )
 
     def _run_annotated(
         self,
@@ -1371,34 +1500,51 @@ class ColabKeeper:
         gpus = [self.cfg.gpu]
         if self.cfg.gpu.upper() == "L4":
             gpus.append("T4")
+        # Clear orphaned server-side assignments (e.g. left by a previous
+        # killed or timed-out `colab new`) before attempting allocation.
+        self._cleanup_orphaned_sessions(reason="before creating a session")
         for idx, gpu in enumerate(gpus):
-            cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", gpu]
-            if self.cfg.high_mem:
+            if _is_cpu_gpu(gpu):
+                cmd = ["colab", "new", "-s", self.cfg.session]
+            else:
+                cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", gpu]
+            high_mem = self.cfg.high_mem and gpu.strip().upper() not in _SINGLE_SHAPE_GPUS
+            if high_mem:
                 cmd.append("--high-mem")
-            _log(f"Creating session {self.cfg.session!r} ({gpu}, high_mem={self.cfg.high_mem})... (this can take 1-3 min)")
+            _log(f"Creating session {self.cfg.session!r} ({gpu}, high_mem={high_mem})... (this can take 1-3 min)")
             t0 = time.monotonic()
-            try:
-                proc = self._run_annotated(
-                    f"waiting for session {self.cfg.session!r} to become ready",
-                    cmd,
-                    check=True,
-                    capture=True,
-                    timeout=180,
-                )
-                if proc.returncode != 0:
-                    raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr)
-            except (OSError, subprocess.SubprocessError) as exc:
-                if idx + 1 < len(gpus):
-                    fallback = gpus[idx + 1]
-                    mem_note = "High-RAM" if self.cfg.high_mem else "standard RAM"
-                    _log(
-                        f"GPU {gpu} unavailable or session creation failed ({_fmt_err(exc)}); "
-                        f"falling back to {fallback} ({mem_note})..."
+            for attempt in range(2):
+                try:
+                    proc = self._run_annotated(
+                        f"waiting for session {self.cfg.session!r} to become ready",
+                        cmd,
+                        check=True,
+                        capture=True,
+                        timeout=SESSION_CREATE_TIMEOUT,
                     )
-                    continue
-                raise
-            _log(f"Session {self.cfg.session!r} ready on {gpu} in {time.monotonic() - t0:.0f}s")
-            return
+                    if proc.returncode != 0:
+                        raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr)
+                except (OSError, subprocess.SubprocessError) as exc:
+                    # A failed or timed-out `colab new` may still have allocated
+                    # a server-side session; stop any orphan before retrying or
+                    # falling back so it cannot block the next allocation.
+                    stopped = self._cleanup_orphaned_sessions(
+                        reason=f"after failed `colab new` ({gpu})"
+                    )
+                    if attempt == 0 and _is_allocation_refused(exc) and stopped:
+                        _log("Allocation refused; retrying after stopping orphaned session(s)...")
+                        continue
+                    if idx + 1 < len(gpus):
+                        fallback = gpus[idx + 1]
+                        mem_note = "High-RAM" if self.cfg.high_mem else "standard RAM"
+                        _log(
+                            f"GPU {gpu} unavailable or session creation failed ({_fmt_err(exc)}); "
+                            f"falling back to {fallback} ({mem_note})..."
+                        )
+                        break
+                    raise
+                _log(f"Session {self.cfg.session!r} ready on {gpu} in {time.monotonic() - t0:.0f}s")
+                return
 
     def _ensure_remote(self) -> None:
         _log(f"Uploading deploy script to session {self.cfg.session!r}...")
@@ -1414,6 +1560,8 @@ class ColabKeeper:
             argv.extend(["--moe-cache-warmup", self.cfg.moe_cache_warmup])
         if self.cfg.spec_types != "draft-mtp,ngram-simple":
             argv.extend(["--spec-type", self.cfg.spec_types])
+        if self.cfg.spec_draft_n_max is not None:
+            argv.extend(["--spec-draft-n-max", str(self.cfg.spec_draft_n_max)])
         if self.cfg.hf_token:
             fd, tmp = tempfile.mkstemp(prefix="qwen4-tok-")
             tp = Path(tmp)
@@ -1566,15 +1714,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--remote", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--colab-watch", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--session", default="qwen4", help="Colab session name (default: qwen4).")
-    p.add_argument("--gpu", default="L4", help="Colab GPU type (default: L4 with automatic fallback to T4; e.g. A100).")
+    p.add_argument("--gpu", default="L4", help="Colab GPU type (default: L4 with automatic fallback to T4; e.g. A100, or CPU for a CPU-only runtime).")
     p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM (default: enabled).")
-    p.add_argument("--quant", default="iq4-xs", choices=sorted(QUANTS), help="Quant slug (default: iq4-xs).")
+    p.add_argument("--quant", default=None, choices=sorted(QUANTS), help="Quant slug (default: iq4-xs/UD-IQ4_XS on L4/T4/CPU, iq4-nl/UD-IQ4_NL on higher GPUs).")
     p.add_argument("--ctx-size", type=int, default=None, help="Override context size.")
     p.add_argument("--parallel", "-np", type=int, default=None, help="Parallel llama-server slots sharing unified KV (default: 2 on GPU, 1 on CPU).")
     p.add_argument("--load-mode", choices=("mmap", "none", "auto"), default="mmap", help="llama.cpp model load mode (default: mmap for fast startup; none loads/pins the full model up front).")
     p.add_argument("--moe-cache-warmup", choices=("on", "off"), default="on", help="Fill the GPU MoE cache at startup (on, default for fast first requests) or lazily on demand (off).")
     p.add_argument("--spec-type", default="draft-mtp,ngram-simple", help="Comma-separated llama.cpp speculative types (default: draft-mtp,ngram-simple; use ngram-simple or none to disable MTP).")
-    p.add_argument("--local-port", type=int, default=8080, help="Local client port (default: 8080).")
+    p.add_argument("--spec-draft-n-max", type=int, default=None, help="Number of tokens to draft per step for MTP speculative decoding (llama.cpp default: 3; CPU tuning often prefers 2).")
+    p.add_argument("--local-port", type=int, default=8080, help="Local client port (default: 8080; use another port to run alongside an existing keeper).")
     p.add_argument("--port", type=int, default=DEFAULT_REMOTE_PORT, help=f"Remote Colab port (default: {DEFAULT_REMOTE_PORT}).")
     p.add_argument("--idle-minutes", type=float, default=60.0, help="Destroy VM after N idle min with no POST inference (0=off, default: 60).")
     p.add_argument("--interval", type=float, default=15.0, help="Check interval in seconds (default: 15).")
@@ -1582,7 +1731,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--ssh-identity", "-i", default=None, help="Ed25519/ECDSA key path (.pub or private).")
     p.add_argument("--hf-token-file", type=Path, default=None, help="Optional file containing HF_TOKEN.")
     p.add_argument("--stop-on-exit", action="store_true", help="Stop Colab VM on Ctrl-C.")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    if args.quant is None:
+        args.quant = default_quant_for_gpu(args.gpu)
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1596,6 +1748,7 @@ def main(argv: list[str] | None = None) -> int:
             load_mode=args.load_mode,
             moe_cache_warmup=args.moe_cache_warmup,
             spec_types=args.spec_type,
+            spec_draft_n_max=args.spec_draft_n_max,
             hf_token_file=args.hf_token_file,
         )
         return 0
@@ -1610,6 +1763,7 @@ def main(argv: list[str] | None = None) -> int:
         load_mode=args.load_mode,
         moe_cache_warmup=args.moe_cache_warmup,
         spec_types=args.spec_type,
+        spec_draft_n_max=args.spec_draft_n_max,
         local_port=args.local_port,
         remote_port=args.port,
         idle_minutes=args.idle_minutes,
