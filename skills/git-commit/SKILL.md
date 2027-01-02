@@ -1,8 +1,6 @@
 ---
 name: git-commit
-description: >
-  Check what and how to commit before running git commit. Use when preparing
-  commits, auditing changes to stage, or splitting changes.
+description: Use when auditing changes to stage, splitting commits, or checking repository state before running git commit.
 user-invocable: true
 disable-slash-command: false
 argument-hint: "[paths... | --check-only | --split]"
@@ -13,6 +11,19 @@ argument-hint: "[paths... | --check-only | --split]"
 Phase-gated checklist for verifying **WHAT** to commit and **HOW** to commit before running `git commit`. Read-only until Phase 6, where staging and committing require explicit user approval.
 
 > **Message formatting boundary**: This skill does not prescribe commit message style, subject lines, bodies, or footers itself. At Phase 5, load `git-commit-message` (or relevant repo commit-message context) yourself to draft the proposed commit message(s) rather than asking the user to write them from scratch.
+
+## When to Use
+
+- Use when auditing working-tree changes, deciding what to stage, checking for secrets/artifacts, or splitting commits before running `git commit`.
+- Use when running `/git-commit` (including `--check-only` or `--split`).
+- Do NOT use solely for Conventional Commit formatting — route to `git-commit-message`.
+- Do NOT use for resolving merge, rebase, cherry-pick, or revert conflicts — route to `git-merge-conflicts`.
+- Do NOT use for generic Git CLI inspection or pushing — route to `git-cli`.
+
+## Prerequisites
+
+- `git` CLI available in the active working tree.
+- `python3` available to run `@scripts/commit_snapshot.py`.
 
 ## Core Invariants
 
@@ -94,6 +105,7 @@ Consult `@references/safety-and-granularity.md` for splitting heuristics, stagin
 1. **Simple vs. large batching check**:
    - **Simple set of changes**: create **one commit** — do not over-split a small, cohesive change.
    - **Large set of changes**: break down into **grouped batches of relevant changes per commit**, keeping each change with its directly related tests/callers and grouping unrelated concerns (features, fixes, refactors, formatting sweeps, docs, config, or dependencies) into separate ordered batches.
+   - When `--split` is passed, explicitly evaluate and propose multi-commit batch boundaries whenever two or more separable concerns exist.
    - Order batches so each intermediate commit leaves the repository coherent where practical.
 2. **Explicit staging tactics**:
    - Whole files: `git add -- <path>...`
@@ -149,5 +161,11 @@ Present a concise summary before mutating anything:
 - `git-cli` — large-diff triage (`git-diff-triage.py`), CLI status/history, and pushing (`push.sh`).
 - `git-branch-strategies` — branching, parent selection, and branch cleanup.
 - `git-worktrees` — worktree isolation and tests inside worktrees.
-- `git-commit-message` — commit message format and wording (only when requested).
+- `git-commit-message` — commit message format and wording (loaded at Phase 5 when drafting proposed commit messages).
 - `code-security-audit` — deeper review when sensitive files or secret hits require investigation.
+
+## Maintenance Guide
+
+- Run `python3 <skill-dir>/scripts/commit_snapshot.py --self-test` and `python3 -m unittest discover -s skills/git-commit/scripts/tests -p "test_*.py"` after updating snapshot flags or heuristics.
+- Keep Phase 5 aligned with `git-commit-message` without embedding message rules in this file.
+- Re-validate `evals/skills/git-commit/evals.json` with `python3 scripts/evals.py evals/skills/git-commit/evals.json --mode schema` after editing the description or workflow phases.

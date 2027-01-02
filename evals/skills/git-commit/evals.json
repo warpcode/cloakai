@@ -84,7 +84,7 @@
       "id": 3,
       "name": "split-commit-approval-gate-no-message-rules",
       "prompt": "Commit my changes safely: I updated a library function with tests and also left a separate formatting tweak and a stray console.log in another file.",
-      "expected_output": "Proposes splitting the logical change + tests from the formatting tweak, flags the console.log artifact hit, records verification status or GAP, asks for explicit approval and user-supplied commit message without prescribing message wording rules.",
+      "expected_output": "Proposes splitting the logical change + tests from the formatting tweak, flags the console.log artifact hit, records verification status or GAP, loads git-commit-message or repo context to draft the proposed commit message(s), and asks for explicit approval without embedding hardcoded message wording rules.",
       "files": [],
       "assertions": [
         "Keeps the library function together with its corresponding tests",
