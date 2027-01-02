@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Heuristic scanner for common AI-writing tells.
 
-Usage: scan_tells.py [file] [--json]   (reads stdin if no file)
+Usage: scan_tells.py [-h] [--json] [--] [file]
 Heuristic only: hits point at sentences to review, not proof of AI authorship.
 """
 import argparse, json, re, sys
@@ -74,12 +74,13 @@ def scan(text):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Heuristic scanner for common AI-writing tells."
+        description="Heuristic scanner for common AI-writing tells.",
+        epilog="Exit codes: 0 ok | 1 read error | 2 usage error",
     )
     parser.add_argument(
         "file",
         nargs="?",
-        help="Input text file to scan (reads stdin if omitted)",
+        help="Input text file to scan (reads stdin if omitted or '-')",
     )
     parser.add_argument(
         "--json",
@@ -88,15 +89,19 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    if args.file:
+    if args.file is not None and args.file != "-":
         try:
             with open(args.file, encoding="utf-8") as fh:
                 text = fh.read()
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             print(f"Error reading {args.file}: {exc}", file=sys.stderr)
             raise SystemExit(1) from exc
     else:
-        text = sys.stdin.read()
+        try:
+            text = sys.stdin.read()
+        except UnicodeDecodeError as exc:
+            print(f"Error reading stdin: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
 
     r = scan(text)
     if args.json:

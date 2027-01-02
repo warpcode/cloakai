@@ -41,7 +41,7 @@ Goal: text that says something specific, plainly, in the register the reader exp
 
 ## Revision workflow
 
-1. `python3 <skill-dir>/scripts/scan_tells.py <file>` (or pipe text via stdin). Add `--json` for machine output.
+1. `python3 <skill-dir>/scripts/scan_tells.py [--json] [--] <file>` (omit `<file>` or pass `-` to read stdin; use `--` before dash-prefixed filenames). Exit codes: `0` ok, `1` read error, `2` usage error.
 2. Read the density score. Above ~3 hits per 100 words usually means the problem is content, not wording: rewrite from the facts up.
 3. Fix in this order: content → structure → vocabulary → formatting → communication residue.
 4. Re-scan. Zero hits is not the goal; a word like "crucial" is fine once. Aim for no clusters and no pattern repeated.
