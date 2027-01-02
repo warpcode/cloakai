@@ -36,7 +36,7 @@ Bare `agy` launches an interactive Terminal User Interface (TUI) that hangs head
 flowchart TD
     A["Discovery: agy models / agy agents"] --> B["Select Parameters: --model, --effort, --mode"]
     B --> C{"Structured Output Needed?"}
-    C -->|Yes| D["Run: --json-schema --output-format json"]
+    C -->|Yes| D["Run: -p --json-schema --output-format json"]
     C -->|No| E["Run: -p --output-format text"]
     D --> F["Extract Payload: jq .structured_output"]
     E --> G["Inspect stdout"]
