@@ -44,6 +44,7 @@ create_worktree() {
   local base="$2"
   local target_dir="$3"
   local do_fetch="$4"
+  local base_fetched="${5:-no}"
 
   if [[ -z "${branch}" ]]; then
     err "Branch name required for --create."
@@ -52,8 +53,10 @@ create_worktree() {
 
   if [[ "${do_fetch}" == "yes" ]] && git remote | grep -q "^origin$"; then
     git fetch origin "${branch}" 2>/dev/null || true
-    local base_remote="${base#origin/}"
-    git fetch origin "${base_remote}" 2>/dev/null || true
+    if [[ "${base_fetched}" != "yes" ]]; then
+      local base_remote="${base#origin/}"
+      git fetch origin "${base_remote}" 2>/dev/null || true
+    fi
   fi
 
   if [[ -z "${target_dir}" ]]; then
@@ -294,6 +297,7 @@ main() {
   fi
 
   if [[ "${action}" == "--create" ]]; then
+    local base_fetched="no"
     if [[ -z "${base_ref}" ]]; then
       local head_ref=""
       local has_origin="no"
@@ -310,6 +314,9 @@ main() {
         if git rev-parse --verify -q \
           "refs/remotes/${head_ref}^{commit}" >/dev/null; then
           base_ref="${head_ref}"
+          if [[ "${do_fetch}" == "yes" && "${has_origin}" == "yes" ]]; then
+            base_fetched="yes"
+          fi
         elif [[ "${do_fetch}" == "no" || "${has_origin}" == "no" ]] \
           && git rev-parse --verify -q \
             "refs/heads/${head_branch}^{commit}" >/dev/null; then
@@ -330,7 +337,7 @@ main() {
       fi
     fi
     create_worktree "${create_branch}" "${base_ref}" \
-      "${target_path}" "${do_fetch}"
+      "${target_path}" "${do_fetch}" "${base_fetched}"
   fi
 
   if [[ "${raw}" == "yes" ]]; then

@@ -381,9 +381,10 @@ class TestWorktreesScript(unittest.TestCase):
 
         res_c = self.run_script("-C", "-dashrepo", "--raw", cwd=self.tmpdir)
         self.assertEqual(res_c.returncode, 0, msg=res_c.stderr)
+        self.assertIn("-dashrepo", res_c.stdout)
 
         res_create = self.run_script(
-            "--create", "feat/dash-wt", "--base", "main", "--path", "-wtdir", "--no-fetch", cwd=self.repo
+            "--create", "feat/dash-wt", "--base", self.default_branch, "--path", "-wtdir", "--no-fetch", cwd=self.repo
         )
         self.assertEqual(res_create.returncode, 0, msg=f"stdout={res_create.stdout}\nstderr={res_create.stderr}")
         self.assertTrue(os.path.isdir(os.path.join(self.repo, "-wtdir")))
