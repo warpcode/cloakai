@@ -108,4 +108,14 @@ Docs: <https://hermes-agent.nousresearch.com/docs/developer-guide/creating-agent
 
 - Re-verify attested Antigravity tool names, frontmatter keys, and per-harness permission schemas whenever a supported platform updates its agent specification.
 - Keep cross-links to `../agent-skills/SKILL.md#artifact-decision-matrix` and `../agent-prompts/SKILL.md` accurate.
-- Re-validate `evals/skills/agent-subagents/evals.json` with `python3 scripts/evals.py evals/skills/agent-subagents/evals.json --mode schema` after edits.
+- Re-validate `evals/skills/agent-subagents/evals.json` with `python3 scripts/evals.py evals/skills/agent-subagents/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`, which validates trigger-entry structure only — it does not enforce minimum counts or score recall/FPR) after edits.
+
+## References
+
+- **Google Antigravity**: [Subagents docs](https://antigravity.google/docs/subagents/) (verified 2027-01-02)
+- **Claude Code**: [Sub-agents docs](https://code.claude.com/docs/en/sub-agents) (verified 2027-01-02)
+- **VS Code / GitHub Copilot**: [Custom agents docs](https://code.visualstudio.com/docs/agent-customization/custom-agents) (verified 2027-01-02)
+- **OpenCode**: [Agents docs](https://opencode.ai/docs/agents/) (verified 2027-01-02)
+- **OpenAI Codex / ChatGPT**: [Subagents docs](https://learn.chatgpt.com/docs/agent-configuration/subagents) (verified 2027-01-02)
+- **Cursor**: [Agent customization docs](https://cursor.com/docs/agent-customization) (verified 2027-01-02)
+- **Nous Hermes Agent**: [Creating agents docs](https://hermes-agent.nousresearch.com/docs/developer-guide/creating-agents) (verified 2027-01-02)
