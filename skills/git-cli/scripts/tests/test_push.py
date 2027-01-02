@@ -127,9 +127,11 @@ class TestPushScript(unittest.TestCase):
 
                 res_eq_bad = subprocess.run([STASH_SH, f"--older-than={bad}"], cwd=tmpdir, capture_output=True, text=True)
                 self.assertNotEqual(res_eq_bad.returncode, 0, msg=f"bad={bad}")
+                self.assertIn("non-negative integer", res_eq_bad.stderr)
 
             res_missing = subprocess.run([STASH_SH, "--older-than"], cwd=tmpdir, capture_output=True, text=True)
             self.assertNotEqual(res_missing.returncode, 0)
+            self.assertIn("non-negative integer", res_missing.stderr)
 
             res_zero = subprocess.run([STASH_SH, "--older-than=0"], cwd=tmpdir, capture_output=True, text=True)
             self.assertEqual(res_zero.returncode, 0, msg=res_zero.stderr)

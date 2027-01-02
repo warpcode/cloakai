@@ -36,12 +36,15 @@ main() {
   local older_than=""
   local drop="no"
   local raw="no"
+  local bad_age_msg="Option --older-than requires a non-negative integer"
+  bad_age_msg+=" without leading zeros."
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --older-than)
         if [[ $# -lt 2 || ! "$2" =~ ^(0|[1-9][0-9]*)$ ]]; then
-          err "Option --older-than requires a non-negative integer without leading zeros."
+          err "${bad_age_msg}"
+          print_usage >&2
           exit 1
         fi
         older_than="$2"
@@ -50,7 +53,8 @@ main() {
       --older-than=*)
         older_than="${1#*=}"
         if [[ ! "${older_than}" =~ ^(0|[1-9][0-9]*)$ ]]; then
-          err "Option --older-than requires a non-negative integer without leading zeros."
+          err "${bad_age_msg}"
+          print_usage >&2
           exit 1
         fi
         shift
