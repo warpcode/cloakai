@@ -120,14 +120,18 @@ if git rev-parse --verify -q "refs/remotes/${REMOTE_REF}" >/dev/null 2>&1; then
 fi
 
 if [[ "$REMOTE_EXISTS" -eq 1 ]]; then
-  COMMIT_LOG="$(git log "refs/remotes/${REMOTE_REF}..HEAD" --oneline 2>/dev/null || true)"
+  COMMIT_LOG="$(
+    git log "refs/remotes/${REMOTE_REF}..HEAD" --oneline 2>/dev/null || true
+  )"
   if [[ -n "$COMMIT_LOG" ]]; then
     AHEAD="$(printf '%s\n' "$COMMIT_LOG" | wc -l | tr -d ' ')"
   else
     AHEAD=0
   fi
 else
-  COMMIT_LOG="$(git log HEAD --not --remotes="${REMOTE}" --oneline 2>/dev/null || true)"
+  COMMIT_LOG="$(
+    git log HEAD --not --remotes="${REMOTE}" --oneline 2>/dev/null || true
+  )"
   if [[ -n "$COMMIT_LOG" ]]; then
     AHEAD="$(printf '%s\n' "$COMMIT_LOG" | wc -l | tr -d ' ')"
   else

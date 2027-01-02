@@ -81,6 +81,7 @@ main() {
 
   if [[ "${drop}" == "yes" && -z "${older_than}" ]]; then
     err "Option --drop requires --older-than N."
+    print_usage >&2
     exit 1
   fi
 
