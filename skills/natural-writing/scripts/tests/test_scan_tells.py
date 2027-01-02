@@ -137,6 +137,38 @@ class TestScanTells(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 2, msg=f"args={args}")
 
+    def test_ascii_stdout_handles_non_ascii_matches(self):
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as fh:
+            fh.write("Claim with residue 【1†source】.\n")
+            path = fh.name
+        try:
+            env = os.environ.copy()
+            env["PYTHONIOENCODING"] = "ascii"
+            res_json = subprocess.run(
+                [sys.executable, SCAN_TELLS_PY, "--json", path],
+                capture_output=True,
+                text=True,
+                encoding="ascii",
+                env=env,
+            )
+            self.assertEqual(res_json.returncode, 0, msg=res_json.stderr)
+            self.assertNotIn("Traceback", res_json.stderr)
+            payload = json.loads(res_json.stdout)
+            self.assertGreaterEqual(payload["hits"], 1)
+
+            res_text = subprocess.run(
+                [sys.executable, SCAN_TELLS_PY, path],
+                capture_output=True,
+                text=True,
+                encoding="ascii",
+                env=env,
+            )
+            self.assertEqual(res_text.returncode, 0, msg=res_text.stderr)
+            self.assertNotIn("Traceback", res_text.stderr)
+            self.assertIn("link_residue", res_text.stdout)
+        finally:
+            os.unlink(path)
+
 
 if __name__ == "__main__":
     unittest.main()

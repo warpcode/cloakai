@@ -105,8 +105,10 @@ def main(argv=None):
 
     r = scan(text)
     if args.json:
-        print(json.dumps(r, indent=2, ensure_ascii=False))
+        print(json.dumps(r, indent=2))
         return
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     print(f"Words: {r['words']}  Hits: {r['hits']}  Per 100 words: {r['per_100_words']}")
     if r["per_100_words"] > 3:
         print("High density: rewrite from the facts up rather than swapping words.")
