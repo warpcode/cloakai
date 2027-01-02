@@ -85,18 +85,23 @@ get_merged_branches() {
 get_merged_remote_branches() {
   local default_branch="$1"
   git branch -r --merged "${default_branch}" 2>/dev/null \
-    | sed 's/^[*+ ] //' \
+    | sed 's/^[* ] //' \
     | awk '{printf "|%s", $0} END {print "|"}'
 }
 
 #######################################
-# Build a pipe-delimited set of local branches checked out in any worktree.
+# List local branches checked out in any worktree, one per line.
 # Outputs:
-#   Branch names wrapped in '|' and joined, or empty string.
+#   Newline-delimited branch names, or empty string if none.
 #######################################
 get_worktree_branches() {
   git worktree list --porcelain 2>/dev/null \
-    | awk '/^branch refs\/heads\// { sub(/^branch refs\/heads\//, ""); printf "|%s", $0 } END { if (NR > 0) print "|" }'
+    | awk '
+      /^branch refs\/heads\// {
+        sub(/^branch refs\/heads\//, "")
+        print
+      }
+    '
 }
 
 # ---------------------------------------------------------------------------
@@ -155,7 +160,8 @@ main() {
     return 0
   fi
 
-  local default_branch current_branch merged_branches merged_remote_branches worktree_branches
+  local default_branch current_branch
+  local merged_branches merged_remote_branches worktree_branches
   default_branch="$(get_default_branch)"
   current_branch="$(get_current_branch)"
   merged_branches=""
@@ -180,13 +186,22 @@ main() {
 
   local branch date upstream track merged
   local merged_candidates=()
+  local skipped_worktree_branches=()
   while IFS='|' read -r branch date _ upstream track; do
     [[ -z "${branch}" ]] && continue
     merged="No"
-    if [[ -n "${merged_branches}" && "${merged_branches}" == *"|${branch}|"* ]]; then
+    if [[ -n "${merged_branches}" \
+      && "${merged_branches}" == *"|${branch}|"* ]]; then
       merged="Yes"
-      if [[ "${branch}" != "${default_branch}" && "${branch}" != "${current_branch}" && "${worktree_branches}" != *"|${branch}|"* ]]; then
-        merged_candidates+=("${branch}")
+      if [[ "${branch}" != "${default_branch}" \
+        && "${branch}" != "${current_branch}" ]]; then
+        if [[ -n "${worktree_branches}" ]] \
+          && printf '%s\n' "${worktree_branches}" \
+            | grep -Fxq -- "${branch}"; then
+          skipped_worktree_branches+=("${branch}")
+        else
+          merged_candidates+=("${branch}")
+        fi
       fi
     fi
     if [[ -z "${upstream}" ]]; then
@@ -223,6 +238,12 @@ main() {
     else
       for branch in "${merged_candidates[@]}"; do
         git branch -d "${branch}" 2>&1 | sed 's/^/  /' || true
+      done
+    fi
+    if (( ${#skipped_worktree_branches[@]} > 0 )); then
+      echo ""
+      for branch in "${skipped_worktree_branches[@]}"; do
+        echo "Skipped (checked out in another worktree): ${branch}"
       done
     fi
   fi

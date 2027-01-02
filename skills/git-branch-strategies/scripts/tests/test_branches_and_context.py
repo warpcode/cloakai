@@ -2,6 +2,7 @@
 """Unit tests for branches.sh and context.sh in git-branch-strategies skill."""
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -24,9 +25,17 @@ def _git(cwd, *args):
 class TestBranchesAndContext(unittest.TestCase):
     def setUp(self):
         self.tmp_dir = tempfile.mkdtemp(prefix="test_branches_context_")
+        self.context_dirs = []
 
     def tearDown(self):
+        for path in self.context_dirs:
+            shutil.rmtree(path, ignore_errors=True)
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def _track_context_dir(self, stdout):
+        match = re.search(r"Files are in `([^`]+)/`", stdout)
+        if match:
+            self.context_dirs.append(match.group(1))
 
     def _init_repo_with_origin(self):
         origin_bare = os.path.join(self.tmp_dir, "origin.git")
@@ -46,17 +55,28 @@ class TestBranchesAndContext(unittest.TestCase):
         _git(repo, "push", "-q", "-u", "origin", "main")
         return repo
 
-    def test_context_help_exits_zero_without_failed_banner(self):
+    def test_context_help_direct_exec_and_short_flag(self):
+        for flag in ("--help", "-h"):
+            res = subprocess.run(
+                [CONTEXT_SH, flag],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, msg=f"{flag}: {res.stderr}")
+            self.assertIn("Usage:", res.stdout)
+            self.assertNotIn("FAILED", res.stdout)
+
+    def test_context_rejects_unknown_flag(self):
         res = subprocess.run(
-            ["bash", CONTEXT_SH, "--help"],
+            [CONTEXT_SH, "--bad-flag", "main"],
             capture_output=True,
             text=True,
         )
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
-        self.assertIn("Usage:", res.stdout)
-        self.assertNotIn("FAILED", res.stdout)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("Unknown argument: --bad-flag", res.stderr)
+        self.assertIn("Usage:", res.stderr)
 
-    def test_context_remote_check_uses_exact_ref_match(self):
+    def test_context_remote_check_exact_ref_and_origin_prefix(self):
         repo = self._init_repo_with_origin()
         _git(repo, "checkout", "-q", "-b", "feature-x")
         with open(os.path.join(repo, "feat.txt"), "w", encoding="utf-8") as fh:
@@ -65,22 +85,72 @@ class TestBranchesAndContext(unittest.TestCase):
         _git(repo, "commit", "-q", "-m", "feature commit")
         _git(repo, "push", "-q", "origin", "feature-x")
 
-        _git(repo, "checkout", "-q", "-b", "feat", "main")
-        res = subprocess.run(
-            ["bash", CONTEXT_SH, "main", "feat"],
+        _git(repo, "checkout", "-q", "-b", "feat/sub-extra", "main")
+        _git(repo, "commit", "--allow-empty", "-q", "-m", "slashed extra")
+        _git(repo, "push", "-q", "origin", "feat/sub-extra")
+
+        _git(repo, "checkout", "-q", "-b", "feature", "main")
+        _git(repo, "checkout", "-q", "-b", "feat/sub", "main")
+
+        res_miss = subprocess.run(
+            [CONTEXT_SH, "main", "feature"],
             cwd=repo,
             capture_output=True,
             text=True,
         )
-        self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
-        self.assertIn("| Head on origin | No |", res.stdout)
+        self._track_context_dir(res_miss.stdout)
+        self.assertEqual(res_miss.returncode, 0, msg=res_miss.stderr)
+        self.assertIn("| Head on origin | No |", res_miss.stdout)
+
+        res_hit = subprocess.run(
+            [CONTEXT_SH, "origin/main", "feature-x"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        self._track_context_dir(res_hit.stdout)
+        self.assertEqual(res_hit.returncode, 0, msg=res_hit.stderr)
+        self.assertIn("| Base on origin | Yes |", res_hit.stdout)
+        self.assertIn("| Head on origin | Yes |", res_hit.stdout)
+
+        res_slash_miss = subprocess.run(
+            [CONTEXT_SH, "main", "feat/sub"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        self._track_context_dir(res_slash_miss.stdout)
+        self.assertEqual(res_slash_miss.returncode, 0, msg=res_slash_miss.stderr)
+        self.assertIn("| Head on origin | No |", res_slash_miss.stdout)
+
+    def test_context_reports_unreachable_origin_separately(self):
+        repo = self._init_repo_with_origin()
+        _git(repo, "remote", "set-url", "origin", os.path.join(self.tmp_dir, "missing.git"))
+        _git(repo, "checkout", "-q", "-b", "local-only", "main")
+
+        res = subprocess.run(
+            [CONTEXT_SH, "main", "local-only"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        self._track_context_dir(res.stdout)
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        self.assertIn("| Base on origin | Unknown (origin unreachable) |", res.stdout)
+        self.assertIn("| Head on origin | Unknown (origin unreachable) |", res.stdout)
+        self.assertIn("failed to query origin", res.stderr)
 
     def test_branches_recognizes_and_skips_worktree_checked_out_merged_branch(self):
         repo = self._init_repo_with_origin()
         _git(repo, "checkout", "-q", "-b", "wt-merged")
+        _git(repo, "checkout", "-q", "-b", "normal-merged", "main")
         _git(repo, "checkout", "-q", "main")
         wt_path = os.path.join(self.tmp_dir, "wt-merged-dir")
         _git(repo, "worktree", "add", wt_path, "wt-merged")
+
+        # Detached worktree should not break worktree branch detection.
+        detached_path = os.path.join(self.tmp_dir, "wt-detached")
+        _git(repo, "worktree", "add", "--detach", detached_path, "HEAD")
 
         res = subprocess.run(
             ["bash", BRANCHES_SH, "--delete-merged"],
@@ -89,10 +159,33 @@ class TestBranchesAndContext(unittest.TestCase):
             text=True,
         )
         self.assertEqual(res.returncode, 0, msg=res.stderr)
-        self.assertIn("| wt-merged |", res.stdout)
+        self.assertEqual(res.stderr, "")
         wt_line = [ln for ln in res.stdout.splitlines() if ln.startswith("| wt-merged |")][0]
         self.assertTrue(wt_line.endswith("| Yes |"), msg=f"Unexpected row: {wt_line}")
-        self.assertIn("No merged local branches to delete.", res.stdout)
+        self.assertIn("Skipped (checked out in another worktree): wt-merged", res.stdout)
+
+        wt_branches = _git(repo, "branch", "--list", "wt-merged").stdout.strip()
+        self.assertIn("wt-merged", wt_branches)
+        normal_branches = _git(repo, "branch", "--list", "normal-merged").stdout.strip()
+        self.assertEqual(normal_branches, "")
+
+    def test_branches_detached_only_worktree_deletes_normal_merged(self):
+        repo = self._init_repo_with_origin()
+        _git(repo, "checkout", "-q", "-b", "normal-merged", "main")
+        _git(repo, "checkout", "-q", "main")
+        detached_path = os.path.join(self.tmp_dir, "wt-detached-only")
+        _git(repo, "worktree", "add", "--detach", detached_path, "HEAD")
+
+        res = subprocess.run(
+            ["bash", BRANCHES_SH, "--delete-merged"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        self.assertEqual(res.stderr, "")
+        self.assertEqual(_git(repo, "branch", "--list", "normal-merged").stdout.strip(), "")
+        self.assertNotIn("Skipped (checked out in another worktree):", res.stdout)
 
 
 if __name__ == "__main__":

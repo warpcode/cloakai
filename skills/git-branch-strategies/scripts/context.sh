@@ -35,13 +35,23 @@ EOF
 #######################################
 # Verify a branch exists on origin.
 # Arguments:
-#   $1 - Branch name.
+#   $1 - Branch name (optional leading origin/ is stripped).
 # Returns:
-#   0 if exists, 1 otherwise.
+#   0 if exists, 1 if absent, 2 on remote/transport error.
 #######################################
 branch_exists_on_origin() {
-  local branch="$1"
-  git ls-remote --exit-code --heads origin "refs/heads/${branch}" >/dev/null 2>&1
+  local branch="${1#origin/}"
+  local rc=0
+  git ls-remote --exit-code --heads origin "refs/heads/${branch}" \
+    >/dev/null 2>&1 || rc=$?
+  if (( rc == 0 )); then
+    return 0
+  elif (( rc == 2 )); then
+    return 1
+  else
+    err "Warning: failed to query origin for '${branch}' (exit ${rc})."
+    return 2
+  fi
 }
 
 #######################################
@@ -158,17 +168,32 @@ human_size() {
 #   Structured markdown report with temp file paths to stdout.
 #######################################
 main() {
-  local arg
-  for arg in "$@"; do
-    case "${arg}" in
-      -h|--help)
-        usage
-        exit 0
-        ;;
-    esac
+  local positionals=()
+  local parse_opts=true
+  while [[ $# -gt 0 ]]; do
+    if [[ "${parse_opts}" == "true" ]]; then
+      case "$1" in
+        -h|--help)
+          usage
+          exit 0
+          ;;
+        --)
+          parse_opts=false
+          shift
+          continue
+          ;;
+        -*)
+          err "Unknown argument: $1"
+          usage >&2
+          exit 1
+          ;;
+      esac
+    fi
+    positionals+=("$1")
+    shift
   done
 
-  if [[ $# -lt 2 ]]; then
+  if (( ${#positionals[@]} < 2 )); then
     echo "# PR Context: FAILED"
     echo ""
     echo "**Error:** Missing required arguments."
@@ -176,9 +201,17 @@ main() {
     usage >&2
     exit 1
   fi
+  if (( ${#positionals[@]} > 2 )); then
+    echo "# PR Context: FAILED"
+    echo ""
+    echo "**Error:** Too many positional arguments."
+    echo ""
+    usage >&2
+    exit 1
+  fi
 
-  local base_branch="$1"
-  local head_branch="$2"
+  local base_branch="${positionals[0]}"
+  local head_branch="${positionals[1]}"
 
   # ── Validate branches ──────────────────────────────────────────────────
 
@@ -186,25 +219,39 @@ main() {
   local base_remote="No"
   local head_local="No"
   local head_remote="No"
+  local rc=0
 
   if branch_exists_locally "${base_branch}"; then
     base_local="Yes"
   fi
-  if branch_exists_on_origin "${base_branch}"; then
+  rc=0
+  branch_exists_on_origin "${base_branch}" || rc=$?
+  if (( rc == 0 )); then
     base_remote="Yes"
+  elif (( rc == 2 )); then
+    base_remote="Unknown (origin unreachable)"
   fi
+
   if branch_exists_locally "${head_branch}"; then
     head_local="Yes"
   fi
-  if branch_exists_on_origin "${head_branch}"; then
+  rc=0
+  branch_exists_on_origin "${head_branch}" || rc=$?
+  if (( rc == 0 )); then
     head_remote="Yes"
+  elif (( rc == 2 )); then
+    head_remote="Unknown (origin unreachable)"
   fi
 
   # Fail if we can't compare the branches
-  if [[ "${base_local}" == "No" && "${base_remote}" == "No" ]]; then
+  if [[ "${base_local}" == "No" && "${base_remote}" != "Yes" ]]; then
     echo "# PR Context: FAILED"
     echo ""
-    echo "**Error:** Base branch \`${base_branch}\` not found locally or on origin."
+    if [[ "${base_remote}" == "No" ]]; then
+      echo "**Error:** Base branch \`${base_branch}\` not found locally or on origin."
+    else
+      echo "**Error:** Base branch \`${base_branch}\` not found locally and origin could not be queried."
+    fi
     exit 1
   fi
 
@@ -217,8 +264,9 @@ main() {
 
   # Fetch base from origin if only available remotely
   if [[ "${base_local}" == "No" && "${base_remote}" == "Yes" ]]; then
-    git fetch origin "${base_branch}" &>/dev/null
-    base_branch="origin/${base_branch}"
+    local base_ref_name="${base_branch#origin/}"
+    git fetch origin "${base_ref_name}" &>/dev/null
+    base_branch="origin/${base_ref_name}"
   fi
 
   # ── Create temp files ──────────────────────────────────────────────────
