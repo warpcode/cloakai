@@ -1,8 +1,6 @@
 ---
 name: google-antigravity-cli
-description: >
-  Execute tasks, orchestrate subagents, query models, and extract structured
-  JSON via the Google Antigravity CLI (agy). Use when running agy commands.
+description: Use when running headless prompts, routing subagents, querying models, or extracting JSON via the agy CLI.
 user-invocable: false
 disable-slash-command: true
 ---
@@ -10,6 +8,13 @@ disable-slash-command: true
 # Antigravity CLI (`agy`) Execution & Automation
 
 Direct CLI invocation reference to execute prompts non-interactively, route tasks to specific AI models and subagents, enforce structured JSON schemas, and manage MCP servers and plugins via `agy`.
+
+## When to Use
+
+- Use when running headless `agy -p` prompts, enforcing `--json-schema` structured output, routing subagents/sessions, or managing `agy mcp` / `agy plugin`.
+- Do NOT use for authoring `SKILL.md` packages — route to `agent-skills`.
+- Do NOT use for authoring custom subagent files — route to `agent-subagents`.
+- Do NOT use for lifecycle hook configs — route to `agent-hooks`.
 
 ---
 
@@ -29,11 +34,11 @@ Bare `agy` launches an interactive Terminal User Interface (TUI) that hangs head
 
 ```mermaid
 flowchart TD
-    A["Discovery<br/>agy models / agy agents"] --> B["Select Parameters<br/>--model, --effort, --mode"]
+    A["Discovery: agy models / agy agents"] --> B["Select Parameters: --model, --effort, --mode"]
     B --> C{"Structured Output Needed?"}
-    C -->|Yes| D["Run with --json-schema<br/>--output-format json"]
-    C -->|No| E["Run with -p<br/>--output-format text"]
-    D --> F["Extract Payload<br/>jq '.structured_output'"]
+    C -->|Yes| D["Run: --json-schema --output-format json"]
+    C -->|No| E["Run: -p --output-format text"]
+    D --> F["Extract Payload: jq .structured_output"]
     E --> G["Inspect stdout"]
 ```
 
@@ -57,7 +62,7 @@ agy mcp list
 agy plugin list
 ```
 
-For the complete catalog of flags and environment variables, read [@references/flags.md](@references/flags.md).
+For the complete catalog of flags and environment variables, read [@references/flags.md](references/flags.md).
 
 ---
 
@@ -176,7 +181,7 @@ For authenticated servers, configure credentials through a secure secret
 mechanism supported by the environment. Do not pass bearer values as command-line
 arguments or store them in plain-text configuration.
 
-For advanced containerized configurations and auth details, read [@references/mcp-and-plugins.md](@references/mcp-and-plugins.md).
+For advanced containerized configurations and auth details, read [@references/mcp-and-plugins.md](references/mcp-and-plugins.md).
 
 ### Plugin Management (`agy plugin`)
 ```bash
@@ -206,7 +211,7 @@ Use permission bypass only when the user explicitly authorizes it for trusted, i
 ```bash
 agy --input-format stream-json --output-format stream-json --dangerously-skip-permissions
 ```
-Read [@references/stream-json.md](@references/stream-json.md) for NDJSON message schemas and Python/Node integration examples.
+Read [@references/stream-json.md](references/stream-json.md) for NDJSON message schemas and Python/Node integration examples.
 
 ---
 
@@ -225,3 +230,8 @@ Read [@references/stream-json.md](@references/stream-json.md) for NDJSON message
 - Direct commands exit with code `0` on success.
 - With `--output-format json`, verify `.status == "SUCCESS"`.
 - If a command fails, inspect stderr or run `agy --output-format text -p "<prompt>"` to diagnose the underlying provider or tool error.
+
+## Maintenance Guide
+
+- Re-verify flags, subcommands, and JSON output fields against `agy --help` whenever the Antigravity CLI updates.
+- Re-validate `evals/skills/google-antigravity-cli/evals.json` with `python3 scripts/evals.py evals/skills/google-antigravity-cli/evals.json` (and `--mode triggers`) after edits.
