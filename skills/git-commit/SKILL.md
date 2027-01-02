@@ -166,6 +166,6 @@ Present a concise summary before mutating anything:
 
 ## Maintenance Guide
 
-- Run `python3 <skill-dir>/scripts/commit_snapshot.py --self-test` and `python3 -m unittest discover -s skills/git-commit/scripts/tests -p "test_*.py"` after updating snapshot flags or heuristics.
+- Run `python3 <skill-dir>/scripts/commit_snapshot.py --self-test` and `python3 -m unittest discover -s <skill-dir>/scripts/tests -p "test_*.py"` after updating snapshot flags or heuristics.
 - Keep Phase 5 aligned with `git-commit-message` without embedding message rules in this file.
-- Re-validate `evals/skills/git-commit/evals.json` with `python3 scripts/evals.py evals/skills/git-commit/evals.json --mode schema` after editing the description or workflow phases.
+- Re-validate `evals/skills/git-commit/evals.json` with `python3 scripts/evals.py evals/skills/git-commit/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`) after edits; verify trigger routing after `description` changes with `--runner agy|claude` or manual review.
