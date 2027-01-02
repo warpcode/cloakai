@@ -135,7 +135,6 @@ else
   if [[ -n "$COMMIT_LOG" ]]; then
     AHEAD="$(printf '%s\n' "$COMMIT_LOG" | wc -l | tr -d ' ')"
   else
-    COMMIT_LOG=""
     AHEAD=0
   fi
 fi
