@@ -270,7 +270,7 @@ main() {
     local base_ref_name="${base_branch#origin/}"
     local tracking_ref="refs/remotes/origin/${base_ref_name}"
     if ! git fetch origin \
-      "refs/heads/${base_ref_name}:${tracking_ref}" >/dev/null; then
+      "+refs/heads/${base_ref_name}:${tracking_ref}" >/dev/null; then
       echo "**Error:** Failed to fetch \`origin/${base_ref_name}\`." >&2
       exit 1
     fi

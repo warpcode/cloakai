@@ -260,6 +260,28 @@ class TestBranchesAndContext(unittest.TestCase):
         with open(os.path.join(ctx_dir, "changes.diff"), encoding="utf-8") as fh:
             self.assertIn("feat.txt", fh.read())
 
+        # Force-push rewritten other-base on origin and verify non-origin-prefixed base updates.
+        _git(seed, "checkout", "-q", "other-base")
+        with open(os.path.join(seed, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("rewritten base\n")
+        _git(seed, "add", "README.md")
+        _git(seed, "commit", "-q", "--amend", "-m", "rewritten other-base")
+        _git(seed, "push", "-q", "--force", "origin", "other-base")
+
+        res_fp = subprocess.run(
+            [CONTEXT_SH, "other-base", "feat/x"],
+            cwd=clone,
+            capture_output=True,
+            text=True,
+        )
+        self._track_context_dir(res_fp.stdout)
+        self.assertEqual(res_fp.returncode, 0, msg=f"stdout={res_fp.stdout}\nstderr={res_fp.stderr}")
+        self.assertIn("| Base on origin | Yes |", res_fp.stdout)
+        match_fp = re.search(r"Files are in `([^`]+)/`", res_fp.stdout)
+        self.assertIsNotNone(match_fp, msg=res_fp.stdout)
+        with open(os.path.join(match_fp.group(1), "commits.log"), encoding="utf-8") as fh:
+            self.assertTrue(fh.read().strip(), "commits.log should not be empty after force-push")
+
 
 if __name__ == "__main__":
     unittest.main()

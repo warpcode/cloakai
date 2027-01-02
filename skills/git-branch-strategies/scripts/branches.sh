@@ -61,7 +61,6 @@ get_current_branch() {
 }
 
 #######################################
-# Build a pipe-delimited set of branches merged into the default branch.
 # Return newline-delimited local branches merged into the default branch.
 # Arguments:
 #   $1 - Default branch name.
