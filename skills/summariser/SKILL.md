@@ -15,14 +15,14 @@ Produce predictable, verifiable summaries using nine strict output modes. **Neve
 - Do NOT use for prose rewriting or de-AI editing — route to `natural-writing`.
 - Do NOT use for drafting new workplace documents, emails, or statements — route to `document-authoring`.
 - Do NOT use for authoring a new ADR/MADR — route to `project-management`.
-- Do NOT use for full bug or security code reviews — route to `code-review`.
+- Do NOT use for full bug or security code reviews — route to `code-review` (workflow) or `code-engineering` (rubrics).
 
 ## Mode Selection
 
 | Mode | Source signals (used for inference) | Audience / Intent | Mandatory Output |
 |---|---|---|---|
 | `brief` | Any source with no stronger signal (articles, docs, emails, posts) — **the default** | Quick orientation | One-line TL;DR, 2–4 sentence summary, optional detail bullets |
-| `executive` | Board update, strategy doc, quarterly report; request names a VP, board, or stakeholder | Stakeholder / PM briefing | 3–5 bullets, bottom-line impact, decisions needed |
+| `executive` | Board update, strategy doc, quarterly report; request names a VP, board, or stakeholder | Stakeholder / PM briefing | 3–5 bullets (fewer if < 3 distinct facts), bottom-line impact, decisions needed |
 | `action` | Meeting transcript, standup notes, email thread with assigned tasks; request asks for "actions", "todos", "follow-ups" | Tracking follow-ups | Owners, deliverables, deadlines, and blockers only |
 | `technical` | PR diff, RFC, design doc, technical specification, commit log | Engineering review | Architecture changes, breaking changes, dependencies, and edge cases |
 | `incident` | Alert log, outage transcript, Slack war-room export, post-mortem draft | Incident review / handoff | Chronological timeline, root cause, blast radius, and mitigation |
@@ -79,7 +79,7 @@ Mode: executive
 **Decisions needed**: [Specific decision(s), decision owner, and deadline — or `None stated`.]
 ```
 
-- Strictly 3–5 lead bullets. Combine minor points rather than exceeding 5; do not pad below 3 if the source genuinely has fewer facts (note why instead).
+- Target 3–5 lead bullets. Combine minor points rather than exceeding 5; do not pad below 3 if the source genuinely has fewer facts (note why instead).
 - Lead with outcomes and risk, not process chronology.
 - Exclude implementation internals, code snippets, and meeting banter unless they directly change risk, cost, or schedule.
 
