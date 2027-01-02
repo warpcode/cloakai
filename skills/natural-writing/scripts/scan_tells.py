@@ -4,7 +4,7 @@
 Usage: scan_tells.py [file] [--json]   (reads stdin if no file)
 Heuristic only: hits point at sentences to review, not proof of AI authorship.
 """
-import json, re, sys
+import argparse, json, re, sys
 
 PATTERNS = {
     "vocabulary": [r"\bdelv(e|es|ing)\b", r"\btapestry\b", r"\btestament\b", r"\bpivotal\b",
@@ -72,12 +72,36 @@ def scan(text):
     return {"words": words, "hits": len(hits), "per_100_words": density,
             "by_category": by_cat, "format_warnings": warnings, "details": hits}
 
-def main():
-    args = [a for a in sys.argv[1:] if a != "--json"]
-    text = open(args[0], encoding="utf-8").read() if args else sys.stdin.read()
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Heuristic scanner for common AI-writing tells."
+    )
+    parser.add_argument(
+        "file",
+        nargs="?",
+        help="Input text file to scan (reads stdin if omitted)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Emit scan results as JSON",
+    )
+    args = parser.parse_args(argv)
+
+    if args.file:
+        try:
+            with open(args.file, encoding="utf-8") as fh:
+                text = fh.read()
+        except OSError as exc:
+            print(f"Error reading {args.file}: {exc}", file=sys.stderr)
+            raise SystemExit(1) from exc
+    else:
+        text = sys.stdin.read()
+
     r = scan(text)
-    if "--json" in sys.argv:
-        print(json.dumps(r, indent=2, ensure_ascii=False)); return
+    if args.json:
+        print(json.dumps(r, indent=2, ensure_ascii=False))
+        return
     print(f"Words: {r['words']}  Hits: {r['hits']}  Per 100 words: {r['per_100_words']}")
     if r["per_100_words"] > 3:
         print("High density: rewrite from the facts up rather than swapping words.")
