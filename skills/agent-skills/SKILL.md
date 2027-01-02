@@ -14,7 +14,7 @@ Structural guide for `SKILL.md` packages: layout, discovery paths, frontmatter, 
 - Use when creating, structuring, validating, or evaluating `SKILL.md` packages and root eval suites.
 - Use when deciding between Rules, Skills, Subagents, Commands, and Hooks (`#artifact-decision-matrix`).
 - Do NOT use for prompt body craft — route to `agent-prompts`.
-- Do NOT use for standalone rules, hooks, subagents, or legacy command migrations — route to `agent-rules`, `agent-hooks`, `agent-subagents`, or `agent-commands`.
+- Do NOT use for standalone rules, hooks, subagents, or commands/command migrations (including active `.opencode/commands/*.md` and `.claude/workflows/*.js`) — route to `agent-rules`, `agent-hooks`, `agent-subagents`, or `agent-commands`.
 
 ## Package Layout
 
@@ -53,7 +53,7 @@ Standard agentskills.io keys shared across platforms: `name`, `description`, `li
 - **`description`**: Required; loaded on **every conversation turn** across the full skill catalog. Keep it as small as possible while still invoking the skill accurately:
   - Single-clause phrasing such as `Use when <actions> <core artifacts or formats>.` (no redundant capability + trigger sentences).
   - Target **<= 120 chars**; **<= 200 chars** recommended budget; **1024 chars** platform cap.
-  - Avoid platform lists or eval-query keyword stuffing; trim until removing another token would degrade trigger accuracy (target `recall >= 0.9`, `fpr <= 0.1` when evaluated via `scripts/evals.py --mode triggers` or manual review).
+  - Avoid platform lists or eval-query keyword stuffing; trim until removing another token would degrade trigger accuracy (target `recall >= 0.9`, `fpr <= 0.1`, measured with an external blind eval harness or manual review — `python3 scripts/evals.py evals/skills/<folder>/evals.json --mode triggers` validates/formats trigger prompts in `dry-run` mode and collects raw responses with `--runner agy|claude`, without scoring `recall`/`fpr`).
 
 ## Invocation Control
 
@@ -143,7 +143,7 @@ Keep helper scripts under `scripts/` self-contained and easy to invoke from any 
 
 Every created or edited skill package must satisfy:
 1. Valid YAML frontmatter, lowercase hyphenated `name` matching the folder name, `< 500` line `SKILL.md`, and all linked resources exist.
-2. Minimal `description` verified against trigger queries (target `recall >= 0.9`, `fpr <= 0.1` — portable skill folders do not bundle an internal runner script; in repositories providing `scripts/evals.py`, run `python3 scripts/evals.py evals/skills/<folder>/evals.json [--mode triggers]`).
+2. Minimal `description` verified against trigger queries (target `recall >= 0.9`, `fpr <= 0.1` via an external blind eval harness or manual review — portable skill folders do not bundle an internal runner script; in repositories providing `scripts/evals.py`, run `python3 scripts/evals.py evals/skills/<folder>/evals.json --mode triggers` to validate trigger-entry structure and prepare prompts under `--runner dry-run`, or collect raw responses with `--runner agy|claude` without scoring `recall`/`fpr`).
 3. Root eval data in `evals/skills/<folder>/evals.json` contains `>= 3` task evals with concrete `assertions`, `>= 5` positive and `>= 5` negative `triggers`, and 100% coverage of every `workflows/*.md` file.
 4. Before creating a new skill, check the repo and `~/.agents/skills/` for existing duplicates or overlapping names.
 
@@ -175,15 +175,15 @@ Rules, Skills, Commands, and Subagents are all prompt containers — the main di
 
 - Re-verify discovery paths, frontmatter extensions, and invocation keys whenever a supported harness updates its skill loader.
 - Keep `#invocation-control` and `#artifact-decision-matrix` canonical so sibling `agent-*` skills link here rather than duplicating keys or matrices.
-- Validate edits with `python3 scripts/evals.py evals/skills/agent-skills/evals.json` (and `--mode triggers`).
+- Validate edits with `python3 scripts/evals.py evals/skills/agent-skills/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`). Note that `scripts/evals.py` checks schema and trigger-entry structure only — verify eval counts (`>= 3`), `assertions`, trigger balance (`>= 5` pos/neg), and 100% `workflows/*.md` coverage manually.
 
 ## References
 
-- [Agent Skills Specification](https://agentskills.io) — open standard for `SKILL.md` packages
-- **Google Antigravity**: [Skills docs](https://antigravity.google/docs/skills)
-- **Claude Code**: [Skills docs](https://code.claude.com/docs/en/skills)
-- **VS Code / GitHub Copilot**: [Agent skills docs](https://code.visualstudio.com/docs/copilot/customization/agent-skills)
-- **Cursor**: [Skills docs](https://cursor.com/docs/context/skills)
-- **OpenAI Codex / ChatGPT**: [Build skills](https://learn.chatgpt.com/docs/build-skills)
-- **OpenCode**: [Skills docs](https://opencode.ai/docs/skills/)
-- **Nous Hermes Agent**: [Creating skills](https://hermes-agent.nousresearch.com/docs/developer-guide/creating-skills)
+- [Agent Skills Specification](https://agentskills.io) (verified 2027-01-02) — open standard for `SKILL.md` packages
+- **Google Antigravity**: [Skills docs](https://antigravity.google/docs/skills) (verified 2027-01-02)
+- **Claude Code**: [Skills docs](https://code.claude.com/docs/en/skills) (verified 2027-01-02)
+- **VS Code / GitHub Copilot**: [Agent skills docs](https://code.visualstudio.com/docs/copilot/customization/agent-skills) (verified 2027-01-02)
+- **Cursor**: [Skills docs](https://cursor.com/docs/context/skills) (verified 2027-01-02)
+- **OpenAI Codex / ChatGPT**: [Build skills](https://learn.chatgpt.com/docs/build-skills) (verified 2027-01-02)
+- **OpenCode**: [Skills docs](https://opencode.ai/docs/skills/) (verified 2027-01-02)
+- **Nous Hermes Agent**: [Creating skills](https://hermes-agent.nousresearch.com/docs/developer-guide/creating-skills) (verified 2027-01-02)
