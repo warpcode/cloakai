@@ -61,32 +61,44 @@ get_current_branch() {
 }
 
 #######################################
-# Build a pipe-delimited set of branches merged into the default branch.
-# Each branch is wrapped in '|' so substring checks can't false-positive.
+# Return newline-delimited local branches merged into the default branch.
 # Arguments:
 #   $1 - Default branch name.
 # Outputs:
-#   Branches wrapped in '|' and joined, or empty string.
+#   Newline-delimited branch names, or empty string.
 #######################################
 get_merged_branches() {
   local default_branch="$1"
   git branch --merged "${default_branch}" 2>/dev/null \
-    | sed 's/^[* ] //' \
-    | awk '{printf "|%s", $0} END {print "|"}'
+    | sed 's/^[*+ ] //'
 }
 
 #######################################
-# Build a pipe-delimited set of remote branches merged into the default branch.
+# Return newline-delimited remote branches merged into the default branch.
 # Arguments:
 #   $1 - Default branch name.
 # Outputs:
-#   Remote branches wrapped in '|' and joined, or empty string.
+#   Newline-delimited remote branch names, or empty string.
 #######################################
 get_merged_remote_branches() {
   local default_branch="$1"
   git branch -r --merged "${default_branch}" 2>/dev/null \
-    | sed 's/^[* ] //' \
-    | awk '{printf "|%s", $0} END {print "|"}'
+    | sed 's/^[* ] //'
+}
+
+#######################################
+# List local branches checked out in any worktree, one per line.
+# Outputs:
+#   Newline-delimited branch names, or empty string if none.
+#######################################
+get_worktree_branches() {
+  git worktree list --porcelain 2>/dev/null \
+    | awk '
+      /^branch refs\/heads\// {
+        sub(/^branch refs\/heads\//, "")
+        print
+      }
+    '
 }
 
 # ---------------------------------------------------------------------------
@@ -145,11 +157,13 @@ main() {
     return 0
   fi
 
-  local default_branch current_branch merged_branches merged_remote_branches
+  local default_branch current_branch
+  local merged_branches merged_remote_branches worktree_branches
   default_branch="$(get_default_branch)"
   current_branch="$(get_current_branch)"
   merged_branches=""
   merged_remote_branches=""
+  worktree_branches="$(get_worktree_branches)"
   if [[ -n "${default_branch}" ]]; then
     merged_branches="$(get_merged_branches "${default_branch}")"
     merged_remote_branches="$(get_merged_remote_branches "${default_branch}")"
@@ -169,13 +183,26 @@ main() {
 
   local branch date upstream track merged
   local merged_candidates=()
-  while IFS='|' read -r branch date _ upstream track; do
+  local skipped_worktree_branches=()
+  local sep=$'\x1f'
+  local local_fmt="%(refname:short)${sep}%(committerdate:relative)"
+  local_fmt+="${sep}%(upstream:short)${sep}%(upstream:trackshort)"
+  while IFS="${sep}" read -r branch date upstream track; do
     [[ -z "${branch}" ]] && continue
     merged="No"
-    if [[ -n "${merged_branches}" && "${merged_branches}" == *"|${branch}|"* ]]; then
+    if [[ -n "${merged_branches}" ]] \
+      && printf '%s\n' "${merged_branches}" \
+        | grep -Fxq -- "${branch}"; then
       merged="Yes"
-      if [[ "${branch}" != "${default_branch}" && "${branch}" != "${current_branch}" ]]; then
-        merged_candidates+=("${branch}")
+      if [[ "${branch}" != "${default_branch}" \
+        && "${branch}" != "${current_branch}" ]]; then
+        if [[ -n "${worktree_branches}" ]] \
+          && printf '%s\n' "${worktree_branches}" \
+            | grep -Fxq -- "${branch}"; then
+          skipped_worktree_branches+=("${branch}")
+        else
+          merged_candidates+=("${branch}")
+        fi
       fi
     fi
     if [[ -z "${upstream}" ]]; then
@@ -183,7 +210,7 @@ main() {
     fi
     echo "| ${branch} | ${date} | ${upstream} | ${track:-—} | ${merged} |"
   done < <(git for-each-ref --sort=-committerdate refs/heads \
-      --format='%(refname:short)|%(committerdate:relative)|%(subject)|%(upstream:short)|%(upstream:trackshort)' 2>/dev/null || true)
+      --format="${local_fmt}" 2>/dev/null || true)
 
   # ── Remote branches ───────────────────────────────────────────────────
   echo ""
@@ -191,15 +218,18 @@ main() {
   echo ""
   echo "| Branch | Last commit | Merged into ${default_branch:-default} |"
   echo "|--------|-------------|----------------------------------------|"
-  while IFS='|' read -r branch date _; do
+  local remote_fmt="%(refname:short)${sep}%(committerdate:relative)"
+  while IFS="${sep}" read -r branch date; do
     [[ -z "${branch}" ]] && continue
     merged="No"
-    if [[ -n "${merged_remote_branches}" && "${merged_remote_branches}" == *"|${branch}|"* ]]; then
+    if [[ -n "${merged_remote_branches}" ]] \
+      && printf '%s\n' "${merged_remote_branches}" \
+        | grep -Fxq -- "${branch}"; then
       merged="Yes"
     fi
     echo "| ${branch} | ${date} | ${merged} |"
   done < <(git for-each-ref --sort=-committerdate refs/remotes \
-      --format='%(refname:short)|%(committerdate:relative)|%(subject)' 2>/dev/null \
+      --format="${remote_fmt}" 2>/dev/null \
       | (grep -v '^origin/HEAD' || true))
 
   # ── Deletion (if requested) ──────────────────────────────────────────
@@ -211,7 +241,13 @@ main() {
       echo "No merged local branches to delete."
     else
       for branch in "${merged_candidates[@]}"; do
-        git branch -d "${branch}" 2>&1 | sed 's/^/  /' || true
+        git branch -d -- "${branch}" 2>&1 | sed 's/^/  /' || true
+      done
+    fi
+    if (( ${#skipped_worktree_branches[@]} > 0 )); then
+      echo ""
+      for branch in "${skipped_worktree_branches[@]}"; do
+        echo "Skipped (checked out in another worktree): ${branch}"
       done
     fi
   fi
