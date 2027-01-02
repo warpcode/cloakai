@@ -486,17 +486,29 @@ def start_server(
     MoE layers offloaded to CPU RAM while preserving context size and parallelism.
     """
     _, vram_mib, _, _, _ = detect_gpu()
+    # Qwen4-35B-A3B has a native 1M context; the shared q4_0 KV pool is only
+    # ~5.6 KiB/token, so 512k costs ~2.8 GiB regardless of parallel slots.
+    # T4 stays at 256k: its measured ~2 GiB free VRAM can't absorb +1.4 GiB.
     if vram_mib >= 36000:
-        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 131072, 0, 0, "q8_0", "q8_0", vram_mib < 60000
+        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 524288, 0, 0, "q8_0", "q8_0", vram_mib < 60000
     elif vram_mib >= 21000:
-        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 131072, 8, 2048, "q4_0", "q4_0", True
+        ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 524288, 8, 2048, "q4_0", "q4_0", True
     elif vram_mib >= 13000:
         n_cpu_moe, cache_mib = T4_CPU_MOE.get(quant, (6, 1024))
         ctx, ctk, ctv, offload_engram = 262144, "q4_0", "q4_0", True
     else:
         ctx, n_cpu_moe, cache_mib, ctk, ctv, offload_engram = 32768, 0, 0, "q4_0", "q4_0", True
 
-    effective_parallel = parallel if parallel is not None else (2 if vram_mib >= 13000 else 1)
+    # --kv-unified shares one KV pool across slots, so extra parallel slots
+    # cost compute buffers, not KV memory; keep np high on GPU tiers.
+    if parallel is not None:
+        effective_parallel = parallel
+    elif vram_mib >= 21000:
+        effective_parallel = 4
+    elif vram_mib >= 13000:
+        effective_parallel = 2
+    else:
+        effective_parallel = 1
     ctx = ctx_size or ctx
     cpu_threads = max(1, min(6, os.cpu_count() or 6))
 
