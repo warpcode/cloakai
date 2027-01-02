@@ -46,7 +46,7 @@ class TestWorktreesScript(unittest.TestCase):
         )
         return res.stdout
 
-    def run_script(self, *args, cwd=None):
+    def run_script(self, *args, cwd=None, env=None):
         cmd = [SCRIPT_PATH] + list(args)
         res = subprocess.run(
             cmd,
@@ -54,6 +54,7 @@ class TestWorktreesScript(unittest.TestCase):
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            env=env,
         )
         return res
 
@@ -307,11 +308,30 @@ class TestWorktreesScript(unittest.TestCase):
         self.git("branch", "-D", "master-tmp", cwd=client)
         self.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop", cwd=client)
 
+        real_git = shutil.which("git")
+        self.assertIsNotNone(real_git)
+        fake_bin = os.path.join(self.tmpdir, "fake-bin")
+        os.makedirs(fake_bin)
+        fetch_log = os.path.join(self.tmpdir, "fetch.log")
+        wrapper = os.path.join(fake_bin, "git")
+        with open(wrapper, "w", encoding="utf-8") as fh:
+            fh.write(
+                "#!/usr/bin/env bash\n"
+                f'if [[ "${{1:-}}" == "fetch" ]]; then printf "%s\\n" "$*" >> "{fetch_log}"; fi\n'
+                f'exec "{real_git}" "$@"\n'
+            )
+        os.chmod(wrapper, 0o755)
+        env = {**os.environ, "PATH": f"{fake_bin}{os.pathsep}{os.environ['PATH']}"}
+
         wt_path = os.path.join(self.tmpdir, "wt-fetched-head")
-        res = self.run_script("--create", "feat/fetched-head", "--path", wt_path, cwd=client)
+        res = self.run_script("--create", "feat/fetched-head", "--path", wt_path, cwd=client, env=env)
         self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
         self.assertIn("origin/develop", res.stdout)
         self.assertTrue(os.path.exists(os.path.join(wt_path, "dev_only.txt")))
+        with open(fetch_log, encoding="utf-8") as fh:
+            fetch_lines = [ln.strip() for ln in fh if ln.strip()]
+        self.assertEqual(fetch_lines.count("fetch origin develop"), 1, msg=f"fetches={fetch_lines}")
+        self.assertEqual(fetch_lines.count("fetch origin feat/fetched-head"), 1, msg=f"fetches={fetch_lines}")
 
     def test_create_dangling_origin_head_falls_back_safely(self):
         origin_bare = os.path.join(self.tmpdir, "origin-dangling.git")
