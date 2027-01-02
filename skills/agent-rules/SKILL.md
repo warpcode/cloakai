@@ -92,4 +92,14 @@ Prefer one platform dialect per file. The only supported shared-file mix is pair
 
 - Re-verify platform rule locations, frontmatter dialects, and character/line caps whenever a supported harness updates its instruction loader.
 - Keep cross-links to `../agent-skills/SKILL.md#artifact-decision-matrix`, `../agent-hooks/SKILL.md`, and `../agent-prompts/SKILL.md` accurate.
-- Re-validate `evals/skills/agent-rules/evals.json` with `python3 scripts/evals.py evals/skills/agent-rules/evals.json --mode schema` after edits.
+- Re-validate `evals/skills/agent-rules/evals.json` with `python3 scripts/evals.py evals/skills/agent-rules/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`, which validates trigger-entry structure only — it does not enforce minimum counts or score recall/FPR) after edits.
+
+## References
+
+- **GitHub Copilot / VS Code**: [Custom instructions docs](https://code.visualstudio.com/docs/agent-customization/custom-instructions) (verified 2027-01-02)
+- **Cursor**: [Rules docs](https://cursor.com/docs/rules) (verified 2027-01-02)
+- **Google Antigravity**: [Workspace rules docs](https://antigravity.google/docs/rules-workflows/#workspace-rules) (verified 2027-01-02)
+- **Claude Code**: [Claude Code docs](https://docs.anthropic.com/en/docs/claude-code) (verified 2027-01-02)
+- **OpenAI Codex / ChatGPT**: [Agent configuration & rules](https://learn.chatgpt.com/docs/agent-configuration/rules) (verified 2027-01-02)
+- **OpenCode**: [Configuration docs](https://opencode.ai/docs/configuration) (verified 2027-01-02)
+- **Nous Hermes Agent**: [Hermes Agent docs](https://hermes-agent.nousresearch.com/docs/) (verified 2027-01-02)
