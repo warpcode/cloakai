@@ -54,26 +54,56 @@ class TestMergeStateScript(unittest.TestCase):
     def test_help_outside_git_repo_exits_zero(self):
         non_repo = os.path.join(self.tmp_dir, "non-repo")
         os.makedirs(non_repo)
-        res = subprocess.run(
-            ["bash", MERGE_STATE_SH, "--help"],
-            cwd=non_repo,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
-        self.assertIn("Usage:", res.stdout)
+        for flag in ("--help", "-h"):
+            res = subprocess.run(
+                ["bash", MERGE_STATE_SH, flag],
+                cwd=non_repo,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, msg=f"{flag}: {res.stderr}")
+            self.assertIn("Usage:", res.stdout)
+
+    def test_help_with_unknown_flag_exits_one_regardless_of_order(self):
+        for args in (["--help", "--bogus"], ["--bogus", "--help"], ["--raw", "--bogus"]):
+            res = subprocess.run(
+                ["bash", MERGE_STATE_SH, *args],
+                cwd=self.tmp_dir,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 1, msg=f"args={args}")
+            self.assertIn("Unknown argument: --bogus", res.stderr)
+            self.assertIn("Usage:", res.stderr)
 
     def test_outside_git_repo_exits_one_with_message(self):
         non_repo = os.path.join(self.tmp_dir, "non-repo")
         os.makedirs(non_repo)
-        res = subprocess.run(
-            ["bash", MERGE_STATE_SH],
-            cwd=non_repo,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(res.returncode, 1)
-        self.assertIn("Not inside a git work tree.", res.stderr)
+        for extra in ([], ["--raw"]):
+            res = subprocess.run(
+                ["bash", MERGE_STATE_SH, *extra],
+                cwd=non_repo,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 1, msg=f"extra={extra}")
+            self.assertIn("Not inside a git work tree.", res.stderr)
+
+    def test_bare_repo_and_dot_git_dir_rejected(self):
+        bare_repo = os.path.join(self.tmp_dir, "bare.git")
+        subprocess.run(["git", "init", "-q", "--bare", bare_repo], check=True)
+        repo = self._init_repo()
+        dot_git = os.path.join(repo, ".git")
+        for cwd in (bare_repo, dot_git):
+            for extra in ([], ["--raw"]):
+                res = subprocess.run(
+                    ["bash", MERGE_STATE_SH, *extra],
+                    cwd=cwd,
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(res.returncode, 1, msg=f"cwd={cwd} extra={extra}")
+                self.assertIn("Not inside a git work tree.", res.stderr)
 
     def test_unknown_flag_exits_one(self):
         res = subprocess.run(
@@ -84,6 +114,7 @@ class TestMergeStateScript(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 1)
         self.assertIn("Unknown argument: --bogus", res.stderr)
+        self.assertIn("Usage:", res.stderr)
 
     def test_clean_repo_reports_clean(self):
         repo = self._init_repo()
@@ -129,6 +160,30 @@ class TestMergeStateScript(unittest.TestCase):
         self.assertIn("file.txt", res.stdout)
         self.assertIn("GIT_EDITOR=true git rebase --continue", res.stdout)
 
+    def test_other_in_progress_operations_detected(self):
+        cases = (
+            ("CHERRY_PICK_HEAD", "file", "cherry-pick", "git cherry-pick --abort"),
+            ("REVERT_HEAD", "file", "revert", "git revert --abort"),
+            ("BISECT_LOG", "file", "bisect", "git bisect reset"),
+            ("rebase-apply", "dir", "rebase", "git rebase --abort"),
+        )
+        for marker, kind, expected_op, expected_hint in cases:
+            repo = os.path.join(self.tmp_dir, f"repo-{marker}")
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+            _git(repo, "config", "user.name", "Test User")
+            _git(repo, "config", "user.email", "test@example.com")
+            _git(repo, "commit", "--allow-empty", "-q", "-m", "init")
+            marker_path = os.path.join(repo, ".git", marker)
+            if kind == "dir":
+                os.makedirs(marker_path)
+            else:
+                with open(marker_path, "w", encoding="utf-8") as fh:
+                    fh.write("stub\n")
+            res = subprocess.run(["bash", MERGE_STATE_SH], cwd=repo, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=f"{marker}: {res.stderr}")
+            self.assertIn(f"IN_PROGRESS ({expected_op})", res.stdout)
+            self.assertIn(expected_hint, res.stdout)
+
     def test_linked_worktree_merge_conflict_detected(self):
         repo = self._init_repo()
         self._create_conflict_branches(repo)
@@ -150,14 +205,15 @@ class TestMergeStateScript(unittest.TestCase):
         repo = self._init_repo()
         with open(os.path.join(repo, "untracked.txt"), "w", encoding="utf-8") as fh:
             fh.write("new\n")
-        res = subprocess.run(
-            ["bash", MERGE_STATE_SH, "--raw"],
-            cwd=repo,
-            capture_output=True,
-            text=True,
-        )
-        self.assertEqual(res.returncode, 0, msg=res.stderr)
-        self.assertIn("? untracked.txt", res.stdout)
+        for flag in ("--raw", "--raw-output"):
+            res = subprocess.run(
+                ["bash", MERGE_STATE_SH, flag],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, msg=f"{flag}: {res.stderr}")
+            self.assertIn("? untracked.txt", res.stdout)
 
 
 if __name__ == "__main__":

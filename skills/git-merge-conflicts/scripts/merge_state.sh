@@ -5,7 +5,7 @@
 # changes. Bundles the checks an AI needs to answer "am I mid-operation?"
 # and "what's conflicting?" in one call.
 #
-# Usage: ./merge_state.sh [--raw|--raw-output]
+# Usage: ./merge_state.sh [--raw|--raw-output] [-h|--help]
 
 set -euo pipefail
 
@@ -17,6 +17,11 @@ err() {
   echo "[$(date +'%Y-%m-%dT%H:%M:%S%z')]: $*" >&2
 }
 
+#######################################
+# Print CLI usage information.
+# Outputs:
+#   Usage text to stdout.
+#######################################
 print_usage() {
   cat <<'USAGE_EOF'
 Usage: merge_state.sh [--raw|--raw-output] [-h|--help]
@@ -97,6 +102,7 @@ print_recovery() {
 #######################################
 main() {
   local raw_output=false
+  local show_help=false
   local arg
   for arg in "$@"; do
     case "${arg}" in
@@ -104,8 +110,7 @@ main() {
         raw_output=true
         ;;
       -h|--help)
-        print_usage
-        return 0
+        show_help=true
         ;;
       *)
         err "Unknown argument: ${arg}"
@@ -114,6 +119,16 @@ main() {
         ;;
     esac
   done
+
+  if [[ "${show_help}" == "true" ]]; then
+    print_usage
+    return 0
+  fi
+
+  if [[ "$(git rev-parse --is-inside-work-tree 2>/dev/null || true)" != "true" ]]; then
+    err "Not inside a git work tree."
+    exit 1
+  fi
 
   local git_dir op
   git_dir="$(get_git_dir)"
