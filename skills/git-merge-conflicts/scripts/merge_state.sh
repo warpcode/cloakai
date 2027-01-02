@@ -125,7 +125,9 @@ main() {
     return 0
   fi
 
-  if [[ "$(git rev-parse --is-inside-work-tree 2>/dev/null || true)" != "true" ]]; then
+  local inside_wt
+  inside_wt="$(git rev-parse --is-inside-work-tree 2>/dev/null || true)"
+  if [[ "${inside_wt}" != "true" ]]; then
     err "Not inside a git work tree."
     exit 1
   fi

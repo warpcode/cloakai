@@ -162,12 +162,22 @@ class TestMergeStateScript(unittest.TestCase):
 
     def test_other_in_progress_operations_detected(self):
         cases = (
-            ("CHERRY_PICK_HEAD", "file", "cherry-pick", "git cherry-pick --abort"),
-            ("REVERT_HEAD", "file", "revert", "git revert --abort"),
-            ("BISECT_LOG", "file", "bisect", "git bisect reset"),
-            ("rebase-apply", "dir", "rebase", "git rebase --abort"),
+            (
+                "CHERRY_PICK_HEAD",
+                "file",
+                "cherry-pick",
+                ("GIT_EDITOR=true git cherry-pick --continue", "git cherry-pick --abort"),
+            ),
+            (
+                "REVERT_HEAD",
+                "file",
+                "revert",
+                ("GIT_EDITOR=true git revert --continue", "git revert --abort"),
+            ),
+            ("BISECT_LOG", "file", "bisect", ("git bisect reset",)),
+            ("rebase-apply", "dir", "rebase", ("git rebase --abort",)),
         )
-        for marker, kind, expected_op, expected_hint in cases:
+        for marker, kind, expected_op, expected_hints in cases:
             repo = os.path.join(self.tmp_dir, f"repo-{marker}")
             subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
             _git(repo, "config", "user.name", "Test User")
@@ -182,7 +192,8 @@ class TestMergeStateScript(unittest.TestCase):
             res = subprocess.run(["bash", MERGE_STATE_SH], cwd=repo, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, msg=f"{marker}: {res.stderr}")
             self.assertIn(f"IN_PROGRESS ({expected_op})", res.stdout)
-            self.assertIn(expected_hint, res.stdout)
+            for hint in expected_hints:
+                self.assertIn(hint, res.stdout)
 
     def test_linked_worktree_merge_conflict_detected(self):
         repo = self._init_repo()
