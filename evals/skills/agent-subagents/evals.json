@@ -17,10 +17,10 @@
       "id": 1,
       "name": "create-auditor-agent",
       "prompt": "Create a read-only security auditor subagent for Claude Code and Copilot.",
-      "expected_output": "An agent definition with least-privilege tools (read allowed, edit and bash denied) and platform-correct frontmatter.",
+      "expected_output": "Separate platform-correct agent definitions for Claude Code (.claude/agents/<name>.md using read-only tools/disallowedTools) and Copilot (.github/agents/<name>.agent.md using a read-only tools allowlist omitting edit and terminal execution tools).",
       "files": [],
       "assertions": [
-        "Denies file-edit tools and denies unrestricted shell access",
+        "Restricts tools to read-only inspection (omitting edit/terminal tools in Copilot's tools allowlist and disallowing edit/unrestricted shell tools in Claude Code)",
         "Uses the platform-specific frontmatter documented in SKILL.md",
         "Uses a lowercase hyphenated filename and valid platform extension"
       ]

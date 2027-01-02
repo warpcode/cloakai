@@ -7,7 +7,15 @@ disable-slash-command: true
 
 # Rules & Instructions Structure
 
-Structural guide for persistent rule and instruction files: paths, extensions, frontmatter dialects, budgets, and precedence. Persistent rules supply **always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), path-scoped (`applyTo:`/`globs:`/`paths:`), or model-decision context**. Rules *guide* probabilistically; deterministic enforcement belongs in `agent-hooks` — see `../agent-skills/SKILL.md` and `../agent-hooks/SKILL.md` (for simulating path-scoped rules via hooks). For prompt body craft, see `../agent-prompts/SKILL.md`.
+Structural guide for persistent rule and instruction files: paths, extensions, frontmatter dialects, budgets, and precedence. Persistent rules supply **always-on (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`), path-scoped (`applyTo:`/`globs:`/`paths:`), or model-decision context**. Rules *guide* probabilistically; deterministic enforcement belongs in `agent-hooks` — see `../agent-skills/SKILL.md#artifact-decision-matrix` and `../agent-hooks/SKILL.md` (for simulating path-scoped rules via hooks). For prompt body craft, see `../agent-prompts/SKILL.md`.
+
+## When to Use
+
+- Use when authoring, validating, or migrating persistent rule and instruction files (`AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `.instructions.md`, `.mdc`, `.agents/rules/*.md`).
+- Use when checking frontmatter dialects, scope precedence, or platform character/line budgets.
+- Do NOT use for deterministic lifecycle gates or formatters — route to `agent-hooks`.
+- Do NOT use for on-demand multi-file skill packages — route to `agent-skills`.
+- Do NOT use for prompt body structure — route to `agent-prompts`.
 
 ## Platform Matrix
 
@@ -79,3 +87,19 @@ Prefer one platform dialect per file. The only supported shared-file mix is pair
 - **Activation priority** (token economy): glob/path scoping > model decision > manual `@mention` > always-on (universal non-negotiables only).
 - **Single-dialect frontmatter**: Do not mix keys from multiple platform dialects in the same file, except the Copilot `applyTo` + Antigravity `trigger: glob`/`globs` shared-file pairing noted above.
 - **Stay within platform budgets**: Link canonical repo files instead of inlining large blocks so files stay inside each harness's character or line cap.
+
+## Maintenance Guide
+
+- Re-verify platform rule locations, frontmatter dialects, and character/line caps whenever a supported harness updates its instruction loader.
+- Keep cross-links to `../agent-skills/SKILL.md#artifact-decision-matrix`, `../agent-hooks/SKILL.md`, and `../agent-prompts/SKILL.md` accurate.
+- Re-validate `evals/skills/agent-rules/evals.json` with `python3 scripts/evals.py evals/skills/agent-rules/evals.json --mode schema` and `--mode triggers` (default `--runner dry-run`, which validates trigger-entry structure only — it does not enforce minimum counts or score recall/FPR) after edits.
+
+## References
+
+- **GitHub Copilot / VS Code**: [Custom instructions docs](https://code.visualstudio.com/docs/agent-customization/custom-instructions) (verified 2027-01-02)
+- **Cursor**: [Rules docs](https://cursor.com/docs/rules) (verified 2027-01-02)
+- **Google Antigravity**: [Workspace rules docs](https://antigravity.google/docs/rules-workflows/#workspace-rules) (verified 2027-01-02)
+- **Claude Code**: [Claude Code docs](https://docs.anthropic.com/en/docs/claude-code) (verified 2027-01-02)
+- **OpenAI Codex / ChatGPT**: [Agent configuration & rules](https://learn.chatgpt.com/docs/agent-configuration/rules) (verified 2027-01-02)
+- **OpenCode**: [Configuration docs](https://opencode.ai/docs/configuration) (verified 2027-01-02)
+- **Nous Hermes Agent**: [Hermes Agent docs](https://hermes-agent.nousresearch.com/docs/) (verified 2027-01-02)
