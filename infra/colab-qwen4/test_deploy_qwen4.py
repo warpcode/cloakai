@@ -217,6 +217,56 @@ class TestSixRuleKeeper(unittest.TestCase):
         # HF_TOKEN never appears in argv.
         self.assertFalse(any("hf-secret" in " ".join(c) for c in cmds))
 
+    def test_no_session_defaults_to_l4(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual(len(creates), 1)
+        self.assertEqual(creates[0][creates[0].index("--gpu") + 1], "L4")
+
+    def test_l4_unavailable_falls_back_to_t4(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "new"] and "L4" in cmd:
+                return self._fail()
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual([c[c.index("--gpu") + 1] for c in creates], ["L4", "T4"])
+        self.assertTrue(all("--high-mem" in c for c in creates))
+
     def test_idle_destroys_session_and_post_wakes(self) -> None:
         cmds: list[list[str]] = []
         now = [0.0]

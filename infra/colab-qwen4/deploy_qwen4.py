@@ -2,9 +2,9 @@
 """Minimal self-healing Colab deployer for Qwen4-35B-A3B (6-rule loop).
 
   1. if idle >= 60 min       -> colab stop (zero cost, wakes on next POST)
-  2. if no session           -> colab new --gpu T4 --high-mem
+  2. if no session           -> colab new --gpu L4 --high-mem (fallback to T4 High-RAM)
   3. if no binary/model      -> install cuda-12.8 llama-server + HF Xet GGUF
-  4. if server not running   -> start llama-server on :18080 (full GPU on T4)
+  4. if server not running   -> start llama-server on :18080 (full GPU on L4/T4)
   5. if port not forwarded   -> ssh -N -L via colab ssh --proxy-mode --force
   6. if broken (N failures)  -> colab stop + rebuild from rule 2
 
@@ -1058,7 +1058,7 @@ class ActivityProxy:
 @dataclasses.dataclass(frozen=True)
 class KeeperConfig:
     session: str = "qwen4"
-    gpu: str = "T4"
+    gpu: str = "L4"
     high_mem: bool = True
     quant: str = "iq4-xs"
     ctx_size: int | None = None
@@ -1356,19 +1356,37 @@ class ColabKeeper:
                     pass
 
     def _create_session(self) -> None:
-        cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", self.cfg.gpu]
-        if self.cfg.high_mem:
-            cmd.append("--high-mem")
-        _log(f"Creating session {self.cfg.session!r} ({self.cfg.gpu}, high_mem={self.cfg.high_mem})... (this can take 1-3 min)")
-        t0 = time.monotonic()
-        self._run_annotated(
-            f"waiting for session {self.cfg.session!r} to become ready",
-            cmd,
-            check=True,
-            capture=True,
-            timeout=180,
-        )
-        _log(f"Session {self.cfg.session!r} ready in {time.monotonic() - t0:.0f}s")
+        gpus = [self.cfg.gpu]
+        if self.cfg.gpu.upper() == "L4":
+            gpus.append("T4")
+        for idx, gpu in enumerate(gpus):
+            cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", gpu]
+            if self.cfg.high_mem:
+                cmd.append("--high-mem")
+            _log(f"Creating session {self.cfg.session!r} ({gpu}, high_mem={self.cfg.high_mem})... (this can take 1-3 min)")
+            t0 = time.monotonic()
+            try:
+                proc = self._run_annotated(
+                    f"waiting for session {self.cfg.session!r} to become ready",
+                    cmd,
+                    check=True,
+                    capture=True,
+                    timeout=180,
+                )
+                if proc.returncode != 0:
+                    raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr)
+            except (OSError, subprocess.SubprocessError) as exc:
+                if idx + 1 < len(gpus):
+                    fallback = gpus[idx + 1]
+                    mem_note = "High-RAM" if self.cfg.high_mem else "standard RAM"
+                    _log(
+                        f"GPU {gpu} unavailable or session creation failed ({_fmt_err(exc)}); "
+                        f"falling back to {fallback} ({mem_note})..."
+                    )
+                    continue
+                raise
+            _log(f"Session {self.cfg.session!r} ready on {gpu} in {time.monotonic() - t0:.0f}s")
+            return
 
     def _ensure_remote(self) -> None:
         _log(f"Uploading deploy script to session {self.cfg.session!r}...")
@@ -1536,7 +1554,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--remote", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--colab-watch", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--session", default="qwen4", help="Colab session name (default: qwen4).")
-    p.add_argument("--gpu", default="T4", help="Colab GPU type (default: T4; e.g. L4, A100).")
+    p.add_argument("--gpu", default="L4", help="Colab GPU type (default: L4 with automatic fallback to T4; e.g. A100).")
     p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM (default: enabled).")
     p.add_argument("--quant", default="iq4-xs", choices=sorted(QUANTS), help="Quant slug (default: iq4-xs).")
     p.add_argument("--ctx-size", type=int, default=None, help="Override context size.")

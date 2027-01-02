@@ -1,4 +1,4 @@
-# Qwen4-35B-A3B on Google Colab (`T4 High-RAM` / `L4` / `A100`)
+# Qwen4-35B-A3B on Google Colab (`L4 High-RAM` / `T4 High-RAM` / `A100`)
 
 Single-file 6-rule keeper ([deploy_qwen4.py](deploy_qwen4.py)) plus a thin 3-cell notebook ([qwen4_colab.ipynb](qwen4_colab.ipynb)).
 
@@ -12,7 +12,7 @@ uv tool install google-colab-cli
 # (default --local-port is 8080; use 8082 to avoid colliding with cloakai-llama)
 python3 infra/colab-qwen4/deploy_qwen4.py \
   --session qwen4 \
-  --gpu T4 \
+  --gpu L4 \
   --high-mem \
   --quant iq4-xs \
   --local-port 8082 \
@@ -26,8 +26,8 @@ python3 infra/colab-qwen4/deploy_qwen4.py \
 | Flag / Env var | Default | Notes |
 | --- | --- | --- |
 | `--session` | `qwen4` | Colab session name (`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`) |
-| `--gpu` | `T4` | Colab GPU type (e.g. `T4`, `L4`, `A100`) |
-| `--high-mem` / `--no-high-mem` | enabled | Request High-RAM VM |
+| `--gpu` | `L4` | Colab GPU type (e.g. `L4`, `T4`, `A100`); if `L4` is unavailable, falls back to `T4` with the same High-RAM setting |
+| `--high-mem` / `--no-high-mem` | enabled | Request High-RAM VM (applies to both `L4` and the `T4` fallback; keep enabled on T4) |
 | `--quant` | `iq4-xs` | One of `iq1-m`, `iq2-xxs`, `iq2-m`, `iq3-xxs`, `iq4-xs`, `q4-k-m` |
 | `--ctx-size` | auto by VRAM | Override `llama-server` `--ctx-size` |
 | `--parallel`, `-np` | `4` (GPU) / `1` (CPU) | Parallel slots sharing unified KV (`--kv-unified` when `> 1`) |
@@ -64,7 +64,7 @@ All quants pull from `unsloth/Qwen4-35B-A3B-GGUF` (shard 1 = model/experts, shar
 ## The 6 rules
 
 1. **Idle ≥ `--idle-minutes` (default `60`)** → `colab stop` (zero compute cost until next `POST` inference request).
-2. **No session** → `colab new -s <session> --gpu <gpu> [--high-mem]`.
+2. **No session** → `colab new -s <session> --gpu <gpu> [--high-mem]` (defaults to `L4`; if `L4` is unavailable, falls back to `T4` while keeping `--high-mem` so it stays on **T4 High-RAM**).
 3. **No binary / model** → downloads prebuilt Ubuntu x64 CUDA tarball (`<= host driver`, e.g. `cuda-12.8` on Colab's CUDA `13.0` driver) + `unsloth/Qwen4-35B-A3B-GGUF` via HF Xet (anonymous fallback on HTTP `401`) in parallel.
 4. **Server not running** → starts `llama-server` on remote `:18080` (Colab occupies `:8080`) with **256k (`262144`) unified KV context on T4**, **`-np 2` parallel slots** (override via `--parallel`), 6 CPU threads (`--threads 6 --threads-batch 6`), and tuned T4 flags (`--kv-unified --no-warmup -fa on --metrics -ctk q4_0 -ctv q4_0 --ubatch-size 1024 --no-reasoning-preserve`). Recent llama.cpp builds get `--moe-cache-fit` (auto-picks CPU MoE placement, GPU MoE cache, batches from free VRAM/CPUs; because `--fit` owns placement, `-ngl` and `-ot` are omitted in fit mode), `--moe-cache-cpu-share 0.5`, and `--spec-type draft-mtp,ngram-simple` (Qwen4's built-in MTP/next-token head plus n-gram speculation). Model loading defaults to `--load-mode mmap --lazy-mode on` for fast startup (host experts are mapped, not read eagerly). `--moe-cache-warmup` defaults to `on` (prefills the ~7.4 GiB GPU MoE cache; disabling it makes the first prompt dramatically slower without avoiding the MTP setup delay). `--spec-type` defaults to `draft-mtp,ngram-simple`; disabling MTP (`--spec-type ngram-simple`) cuts llama-server load from ~2m45s to ~16s, but drops decode from ~32 tok/s to ~7.6 tok/s. Use `--load-mode none` to pin/load all host experts into RAM for potentially faster decode/host-tier caching, at the cost of several minutes of extra startup time; `--load-mode auto` lets llama.cpp's fit logic choose. If fit still fails or CUDA runs out of memory, the launcher falls back to manual `-ngl 99 -ot per_layer_token_embd=CPU --n-cpu-moe N` / no MoE cache without shrinking context size or parallel slots.
 5. **Port not forwarded** → opens `ssh -N -L` via `colab ssh --proxy-mode --force` with keepalives (`ControlMaster=no`, `ControlPath=none`, `ExitOnForwardFailure=yes`, `ServerAliveInterval=15`).
@@ -111,7 +111,7 @@ None of `/monitor`, `/_dashboard`, `/_status`, or `/metrics` reset the idle time
 
 ## Notebook usage
 
-Open [qwen4_colab.ipynb](qwen4_colab.ipynb) on a **T4 GPU + High-RAM** (or **L4**) runtime. Parameters in Cell 1: `QUANT` (default `"iq4-xs"`), `CTX_SIZE` (`0` = auto), and `SCRIPT_SOURCE_URL` (raw GitHub `main` URL for `deploy_qwen4.py`).
+Open [qwen4_colab.ipynb](qwen4_colab.ipynb) on an **L4 GPU + High-RAM** runtime (fallback: **T4 GPU + High-RAM**). Parameters in Cell 1: `QUANT` (default `"iq4-xs"`), `CTX_SIZE` (`0` = auto), and `SCRIPT_SOURCE_URL` (raw GitHub `main` URL for `deploy_qwen4.py`).
 - Cell 1 installs and starts `http://127.0.0.1:18080/v1` (reusing `/content/deploy_qwen4.py` if present).
 - Cell 2 runs a `/v1/chat/completions` smoke test and prints timings.
 - Cell 3 checks `nvidia-smi` + `/content/llama-server.log` tail (`ACTION="status"`) or stops `llama-server` (`ACTION="stop"`).
