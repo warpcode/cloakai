@@ -84,10 +84,16 @@ git -C "$T/clone" add clean.txt
 git -C "$T/clone" commit -q -m clean
 git -C "$T/clone" push -q origin feature_clean
 git -C "$T/clone" checkout -q master
+echo master-nonconflict >"$T/clone/master.txt"
+git -C "$T/clone" add master.txt
+git -C "$T/clone" commit -q -m master-nonconflict
+git -C "$T/clone" push -q origin master
 set +e
-STUB_HEAD=feature_clean bash "$SCRIPT" 5 --repo o/r --repo-dir "$T/clone" --wt "$T/wt5" --validate "false" >/dev/null 2>&1; rc=$?
+out="$(STUB_HEAD=feature_clean bash "$SCRIPT" 5 --repo o/r --repo-dir "$T/clone" --wt "$T/wt5" --validate "false" 2>&1)"; rc=$?
 set -e
 expect_rc "validation failure exits 3" 3 "$rc"
+if [ -d "$T/wt5" ]; then ok "worktree left in place on validation failure"; else bad "worktree left in place on validation failure"; fi
+case "$out" in *"validation failed"*) ok "validation failure reported" ;; *) bad "validation failure reported" ;; esac
 
 echo
 if [ "$FAILS" = 0 ]; then

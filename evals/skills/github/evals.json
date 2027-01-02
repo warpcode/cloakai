@@ -61,9 +61,10 @@
       "id": 0,
       "name": "pr-authoring-title-format",
       "prompt": "Create a draft pull request for issue #102 adding support for JWT authentication. Format the title and body properly.",
-      "expected_output": "A draft PR created with --draft and --body-file using templates/pull_request.md, explicitly confirming baseRefName and requesting user confirmation before submission.",
+      "expected_output": "A draft PR created with --draft and --body-file using a concise Conventional Commits title (matching references/pull-requests.md) and templates/pull_request.md body, explicitly confirming baseRefName and requesting user confirmation before submission.",
       "files": [],
       "assertions": [
+        "Formats the PR title concisely using Conventional Commits style (matching references/pull-requests.md)",
         "Uses --draft and --body-file rather than an inline --body string",
         "Confirms baseRefName and runs branch_base_check.sh before gh pr create",
         "Structures the body with templates/pull_request.md",

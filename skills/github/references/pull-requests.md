@@ -23,7 +23,7 @@ Execution commands for pull requests: create, update, publish, view, review, and
 ### Audit a Pull Request (Composite Bundle)
 Collect full metadata, clean diff, head file copies, and check runs in a single call:
 ```bash
-# Auto-detected repository
+# Explicit repository (required — never auto-detected)
 bash <skill-dir>/scripts/pr_audit_bundle.sh --repo <owner/repo> --pr 42 --out /tmp/pr42
 ```
 
@@ -65,8 +65,8 @@ gh pr edit 42 --add-reviewer github-copilot[bot]
 > Always verify review checks and ruleset invariants first before initiating merge.
 
 ```bash
-# Standard auto-detected repository
-bash <skill-dir>/scripts/merge_pull_request.sh --pull-number 42
+# Explicit repository (required — never auto-detected)
+bash <skill-dir>/scripts/merge_pull_request.sh --repo <owner/repo> --pull-number 42
 
 # Explicit repository override
 bash <skill-dir>/scripts/merge_pull_request.sh --owner "octocat" --repo "hello-world" --pull-number 42

@@ -51,7 +51,7 @@ When an upstream PR in a stack (or an epic integration branch) merges or closes,
 
 ```mermaid
 flowchart BT
-  base["trunk or epic/<id>-<slug>"]
+  base["trunk or epic/&lt;id&gt;-&lt;slug&gt;"]
   l1["layer-1 (bottom)"]
   l2["layer-2 (middle)"]
   l3["layer-3 (top)"]
