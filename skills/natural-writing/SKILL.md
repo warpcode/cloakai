@@ -1,10 +1,6 @@
 ---
 name: natural-writing
-description: >
-  Draft, revise, or review prose for plain, human-sounding writing free of AI
-  tells, promotional fluff, and chatbot residue. Use when writing or editing
-  articles, copy, docs, or release notes, or asked to "humanise", "de-ai",
-  "sound less like AI", or "tighten" text.
+description: Use when drafting, revising, or reviewing articles, docs, copy, or release notes for plain, human-sounding prose free of AI tells, promotional fluff, and chatbot residue.
 user-invocable: false
 disable-slash-command: true
 ---
@@ -16,7 +12,7 @@ Goal: text that says something specific, plainly, in the register the reader exp
 ## Modes
 
 - **Draft**: apply the core rules while writing. Load references only if the text type needs them.
-- **Revise**: run `scripts/scan_tells.py` on the text, then work through the hits using the references. Do not just swap flagged words for synonyms; rewrite the sentence.
+- **Revise**: run `@scripts/scan_tells.py` on the text, then work through the hits using the references. Do not just swap flagged words for synonyms; rewrite the sentence.
 - **Review only**: report findings as a table (tell, example quote, why it matters, suggested rewrite). Do not rewrite unless asked.
 
 ## Core rules (always apply)
@@ -36,16 +32,16 @@ Goal: text that says something specific, plainly, in the register the reader exp
 
 | File | Load when |
 |---|---|
-| `references/vocabulary.md` | Word-level tells: AI-favoured words and replacements |
-| `references/content.md` | Inflated significance, promotional tone, vague attribution, hedging, "challenges and future" endings |
-| `references/structure.md` | Sentence and paragraph patterns: triplets, parallelisms, -ing tails, summaries, synonym cycling |
-| `references/formatting.md` | Markdown, bold, headings, lists, em dashes, emoji, quotes, citations/URLs |
-| `references/communication.md` | Chat residue, sycophancy, disclaimers, placeholders, meta-commentary |
-| `references/examples.md` | Before/after rewrites to calibrate output |
+| `@references/vocabulary.md` | Word-level tells: AI-favoured words and replacements |
+| `@references/content.md` | Inflated significance, promotional tone, vague attribution, hedging, "challenges and future" endings |
+| `@references/structure.md` | Sentence and paragraph patterns: triplets, parallelisms, -ing tails, summaries, synonym cycling |
+| `@references/formatting.md` | Markdown, bold, headings, lists, em dashes, emoji, quotes, citations/URLs |
+| `@references/communication.md` | Chat residue, sycophancy, disclaimers, placeholders, meta-commentary |
+| `@references/examples.md` | Before/after rewrites to calibrate output |
 
 ## Revision workflow
 
-1. `python scripts/scan_tells.py <file>` (or pipe text via stdin). Add `--json` for machine output.
+1. `python3 <skill-dir>/scripts/scan_tells.py [--json] [--] <file>` (omit `<file>` or pass `-` to read stdin; use `--` before dash-prefixed filenames). Exit codes: `0` ok, `1` read error, `2` usage error.
 2. Read the density score. Above ~3 hits per 100 words usually means the problem is content, not wording: rewrite from the facts up.
 3. Fix in this order: content → structure → vocabulary → formatting → communication residue.
 4. Re-scan. Zero hits is not the goal; a word like "crucial" is fine once. Aim for no clusters and no pattern repeated.
@@ -66,6 +62,11 @@ When running or reporting an eval:
 3. Do not imply that a fixture problem requires a workspace change.
 4. List a repository finding only when the cited text exists in a repository file or the user supplied that text for review.
 5. State explicitly whether any repository change is required. If the eval itself is all that was run, say: "No repository changes are required."
+
+## Maintenance Guide
+
+- Run `python3 -m unittest discover -s skills/natural-writing/scripts/tests -p "test_*.py"` after updating `@scripts/scan_tells.py` patterns or CLI flags.
+- Re-validate `evals/skills/natural-writing/evals.json` with `python3 scripts/evals.py evals/skills/natural-writing/evals.json` (and `--mode triggers`) after edits.
 
 ## Further reading
 
