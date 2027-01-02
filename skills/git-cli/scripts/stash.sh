@@ -22,7 +22,7 @@ Usage: ./stash.sh [options]
 
 Options:
   --older-than N     Filter candidate stashes older than N days
-  --drop             Drop the candidate stashes (older than N days or all if none specified)
+  --drop             Drop candidate stashes matching --older-than N (requires --older-than)
   --raw, --raw-output Output raw stash list and details
   -h, --help         Show this help message
 USAGE_EOF
@@ -40,8 +40,8 @@ main() {
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --older-than)
-        if [[ $# -lt 2 || -z "$2" ]]; then
-          err "Option --older-than requires a numeric argument."
+        if [[ $# -lt 2 || ! "$2" =~ ^[0-9]+$ ]]; then
+          err "Option --older-than requires a non-negative integer."
           exit 1
         fi
         older_than="$2"
@@ -49,6 +49,10 @@ main() {
         ;;
       --older-than=*)
         older_than="${1#*=}"
+        if [[ ! "${older_than}" =~ ^[0-9]+$ ]]; then
+          err "Option --older-than requires a non-negative integer."
+          exit 1
+        fi
         shift
         ;;
       --drop)
@@ -70,6 +74,11 @@ main() {
         ;;
     esac
   done
+
+  if [[ "${drop}" == "yes" && -z "${older_than}" ]]; then
+    err "Option --drop requires --older-than N."
+    exit 1
+  fi
 
   # Check git is installed
   if ! command -v git >/dev/null 2>&1; then

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-git_diff_triage.py
+git-diff-triage.py
 
 Purpose: feed a git diff to an LLM without bloating context.
 
@@ -36,18 +36,18 @@ Design notes:
   matching "^Binary files .* differ$"), not from a numstat marker.
 
 Usage:
-    ./git_diff_triage.py [--threshold N] [--raw] [-- <git diff args...>]
+    ./git-diff-triage.py [--threshold N] [--raw] [-- <git diff args...>]
 
 Any args after `--` are appended to the default flag set below, so you
 can add a revision range / pathspec, or override a default (e.g. pass
 -M0 to change the rename similarity threshold).
 
 Examples:
-    ./git_diff_triage.py
-    ./git_diff_triage.py --raw
-    ./git_diff_triage.py --threshold 80
-    ./git_diff_triage.py --threshold 60 -- --staged
-    ./git_diff_triage.py -- HEAD~3 HEAD
+    ./git-diff-triage.py
+    ./git-diff-triage.py --raw
+    ./git-diff-triage.py --threshold 80
+    ./git-diff-triage.py --threshold 60 -- --staged
+    ./git-diff-triage.py -- HEAD~3 HEAD
 """
 
 import argparse

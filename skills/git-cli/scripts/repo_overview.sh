@@ -88,19 +88,21 @@ main() {
         shift
         ;;
       --commits)
-        if [[ -n "${2:-}" ]]; then
-          commit_count="$2"
-          shift 2
-        else
-          shift
+        if [[ $# -lt 2 || ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+          err "Option --commits requires a positive integer."
+          exit 1
         fi
+        commit_count="$2"
+        shift 2
         ;;
       -h|--help)
         echo "Usage: $0 [--commits N] [--raw|--raw-output]"
         exit 0
         ;;
       *)
-        shift
+        err "Unknown argument: $1"
+        echo "Usage: $0 [--commits N] [--raw|--raw-output]" >&2
+        exit 1
         ;;
     esac
   done

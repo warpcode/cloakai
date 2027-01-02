@@ -5,6 +5,9 @@ import unittest
 
 SCRIPTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 PUSH_SH = os.path.join(SCRIPTS_DIR, "push.sh")
+STASH_SH = os.path.join(SCRIPTS_DIR, "stash.sh")
+STATUS_SH = os.path.join(SCRIPTS_DIR, "status.sh")
+REPO_OVERVIEW_SH = os.path.join(SCRIPTS_DIR, "repo_overview.sh")
 
 
 class TestPushScript(unittest.TestCase):
@@ -24,6 +27,65 @@ class TestPushScript(unittest.TestCase):
             res = subprocess.run([PUSH_SH, "--dry-run"], cwd=tmpdir, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0)
             self.assertIn("Git Push (Dry Run)", res.stdout)
+
+    def test_push_new_branch_pushes_and_sets_upstream(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            origin_bare = os.path.join(tmpdir, "origin.git")
+            repo = os.path.join(tmpdir, "repo")
+            subprocess.run(["git", "init", "-q", "--bare", "--initial-branch=main", origin_bare], check=True)
+            subprocess.run(["git", "init", "-q", "-b", "main", repo], check=True)
+            subprocess.run(["git", "-C", repo, "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", repo, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", repo, "remote", "add", "origin", origin_bare], check=True)
+            subprocess.run(["git", "-C", repo, "commit", "--allow-empty", "-q", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", repo, "push", "-q", "-u", "origin", "main"], check=True)
+
+            subprocess.run(["git", "-C", repo, "checkout", "-q", "-b", "feat/new-branch"], check=True)
+            subprocess.run(["git", "-C", repo, "commit", "--allow-empty", "-q", "-m", "new work"], check=True)
+
+            res = subprocess.run([PUSH_SH], cwd=repo, capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
+            self.assertNotIn("Nothing to push", res.stdout)
+            self.assertIn("New remote branch", res.stdout)
+
+            remote_heads = subprocess.run(
+                ["git", "-C", origin_bare, "branch", "--list", "feat/new-branch"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertIn("feat/new-branch", remote_heads.stdout)
+            upstream = subprocess.run(
+                ["git", "-C", repo, "rev-parse", "--abbrev-ref", "@{u}"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            self.assertEqual(upstream.stdout.strip(), "origin/feat/new-branch")
+
+    def test_stash_drop_and_older_than_validation(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init", "-q", "-b", "main", tmpdir], check=True)
+            res_drop = subprocess.run([STASH_SH, "--drop"], cwd=tmpdir, capture_output=True, text=True)
+            self.assertNotEqual(res_drop.returncode, 0)
+            self.assertIn("--older-than", res_drop.stderr)
+
+            res_bad = subprocess.run([STASH_SH, "--older-than", "abc"], cwd=tmpdir, capture_output=True, text=True)
+            self.assertNotEqual(res_bad.returncode, 0)
+            self.assertIn("non-negative integer", res_bad.stderr)
+
+    def test_status_and_repo_overview_reject_invalid_flags(self):
+        res_status = subprocess.run([STATUS_SH, "--bad-flag"], capture_output=True, text=True)
+        self.assertNotEqual(res_status.returncode, 0)
+        self.assertIn("Unknown argument", res_status.stderr)
+
+        res_overview = subprocess.run([REPO_OVERVIEW_SH, "--bad-flag"], capture_output=True, text=True)
+        self.assertNotEqual(res_overview.returncode, 0)
+        self.assertIn("Unknown argument", res_overview.stderr)
+
+        res_commits = subprocess.run([REPO_OVERVIEW_SH, "--commits", "abc"], capture_output=True, text=True)
+        self.assertNotEqual(res_commits.returncode, 0)
+        self.assertIn("positive integer", res_commits.stderr)
 
 
 if __name__ == "__main__":
