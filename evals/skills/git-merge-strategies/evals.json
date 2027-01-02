@@ -64,10 +64,10 @@
       "id": 2,
       "name": "explicit-merge-for-shared-branches",
       "prompt": "A shared release branch needs changes from another shared feature branch with a visible integration point. Should we rebase or explicitly merge, and what command should we use?",
-      "expected_output": "Chooses an explicit merge with git merge to create a two-parent merge commit, preserves shared history, and rejects rebasing shared/public branches.",
+      "expected_output": "Chooses an explicit merge with git merge --no-ff to create a two-parent merge commit, preserves shared history, and rejects rebasing shared/public branches.",
       "files": [],
       "assertions": [
-        "Chooses explicit merge with git merge rather than rebase",
+        "Chooses explicit merge with git merge --no-ff rather than rebase",
         "States the merge commit preserves full history and shows the integration point",
         "States never to rebase shared or public branches"
       ]
