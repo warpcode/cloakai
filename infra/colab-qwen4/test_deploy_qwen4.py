@@ -292,6 +292,129 @@ class TestSixRuleKeeper(unittest.TestCase):
         creates = [c for c in cmds if c[:2] == ["colab", "new"]]
         self.assertEqual(creates, [["colab", "new", "-s", "qwen4", "--gpu", "G4"]])
 
+    def test_a100_and_h100_omit_high_mem_flag(self) -> None:
+        for gpu in ("A100", "H100"):
+            with self.subTest(gpu=gpu):
+                cmds: list[list[str]] = []
+
+                def fake_run(cmd, **kw):
+                    cmds.append(cmd)
+                    if cmd[:2] == ["colab", "status"]:
+                        return self._fail()
+                    return self._ok()
+
+                proxy = dq.ActivityProxy(0, 1)
+                keeper = dq.ColabKeeper(
+                    dq.KeeperConfig(session="qwen4", gpu=gpu, high_mem=True),
+                    proxy=proxy,
+                    ssh_port=19999,
+                    run_fn=fake_run,
+                    popen_fn=lambda *a, **kw: _FakeProc(True),
+                    health_fn=lambda _u: True,
+                    sleep_fn=lambda _s: None,
+                )
+                self.assertEqual(keeper.step(), "ready")
+                creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+                self.assertEqual(creates, [["colab", "new", "-s", "qwen4", "--gpu", gpu]])
+
+    def test_adopts_matching_untracked_browser_session(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                return subprocess.CompletedProcess(
+                    args=cmd,
+                    returncode=0,
+                    stdout=(
+                        "[?] gpu-l4-browser | Hardware: L4 | Shape: Standard | Variant: GPU\n"
+                    ),
+                    stderr="",
+                )
+            if "--colab-helper" in cmd and "attach" in cmd:
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=0, stdout="ATTACHED gpu-l4-browser\n", stderr=""
+                )
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", gpu="L4"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual(creates, [])
+        self.assertFalse(any(c[:2] == ["colab", "stop"] for c in cmds))
+        helper = next(c for c in cmds if "--colab-helper" in c and "attach" in c)
+        self.assertEqual(helper[helper.index("--gpu") + 1], "L4")
+
+    def test_public_api_create_used_for_premium_gpu(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                return self._ok()
+            if "--colab-helper" in cmd and "create" in cmd:
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=0, stdout="READY gpu-g4-api\n", stderr=""
+                )
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", gpu="G4", gcp_project="proj-123"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        self.assertEqual([c for c in cmds if c[:2] == ["colab", "new"]], [])
+        helper = next(c for c in cmds if "--colab-helper" in c and "create" in c)
+        self.assertEqual(helper[helper.index("--gpu") + 1], "G4")
+        self.assertEqual(helper[helper.index("--project") + 1], "proj-123")
+        self.assertNotIn("--high-mem", helper)
+
+    def test_public_api_l4_failure_falls_back_to_t4_cli(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kw):
+            cmds.append(cmd)
+            if cmd[:2] == ["colab", "status"]:
+                return self._fail()
+            if cmd[:2] == ["colab", "sessions"]:
+                return self._ok()
+            if "--colab-helper" in cmd and "create" in cmd:
+                raise subprocess.CalledProcessError(3, cmd, output="", stderr="NO_RUNTIMES")
+            return self._ok()
+
+        proxy = dq.ActivityProxy(0, 1)
+        keeper = dq.ColabKeeper(
+            dq.KeeperConfig(session="qwen4", gpu="L4", gcp_project="proj-123"),
+            proxy=proxy,
+            ssh_port=19999,
+            run_fn=fake_run,
+            popen_fn=lambda *a, **kw: _FakeProc(True),
+            health_fn=lambda _u: True,
+            sleep_fn=lambda _s: None,
+        )
+        self.assertEqual(keeper.step(), "ready")
+        creates = [c for c in cmds if c[:2] == ["colab", "new"]]
+        self.assertEqual(creates, [["colab", "new", "-s", "qwen4", "--gpu", "T4", "--high-mem"]])
+
     def test_cpu_runtime_omits_gpu_flag_and_keeps_high_mem(self) -> None:
         cmds: list[list[str]] = []
 
@@ -829,6 +952,10 @@ class TestCudaAndAuthHelpers(unittest.TestCase):
         self.assertEqual(dq.parse_args(["--gpu", "A100"]).quant, "iq4-nl")
         self.assertEqual(dq.parse_args(["--gpu", "H100"]).quant, "iq4-nl")
         self.assertEqual(dq.parse_args(["--gpu", "L4", "--quant", "iq4-nl"]).quant, "iq4-nl")
+
+    def test_parse_args_gcp_project(self) -> None:
+        args = dq.parse_args(["--gcp-project", "proj-123"])
+        self.assertEqual(args.gcp_project, "proj-123")
 
     def test_parse_args_cpu_and_custom_ports(self) -> None:
         args = dq.parse_args([

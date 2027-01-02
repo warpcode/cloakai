@@ -2,7 +2,9 @@
 """Minimal self-healing Colab deployer for Qwen4-35B-A3B (6-rule loop).
 
   1. if idle >= 60 min       -> colab stop (zero cost, wakes on next POST)
-  2. if no session           -> colab new --gpu L4 --high-mem (fallback to T4 High-RAM; --gpu CPU omits --gpu)
+  2. if no session           -> adopt a matching untracked runtime, else create:
+                                Public API if --gcp-project set (premium GPUs),
+                                otherwise colab new --gpu L4 (fallback to T4 High-RAM; --gpu CPU omits --gpu)
   3. if no binary/model      -> install cuda-12.8 llama-server + HF Xet GGUF
   4. if server not running   -> start llama-server on :18080 (full GPU on L4/T4)
   5. if port not forwarded   -> ssh -N -L via colab ssh --proxy-mode --force
@@ -51,10 +53,9 @@ SESSION_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 # `colab new` can legitimately take 1-3 min plus internal retries/backoff.
 SESSION_CREATE_TIMEOUT = 300.0
 _COLAB_SESSION_LINE_RE = re.compile(r"^\[([^\]]+)\]\s+([^\s|]+)\s*\|")
-# Accelerators that only offer one machine shape. The CLI ignores --high-mem
-# for L4, but G4 is missing from its HIGH_MEM_ONLY_ACCELERATORS set, so passing
-# --high-mem there sends shape=hm and the backend rejects it with HTTP 400.
-_SINGLE_SHAPE_GPUS = frozenset({"L4", "G4"})
+# Request --high-mem only for T4 and CPU runtimes. Other accelerators either
+# only offer one shape (L4) or reject/fail to allocate shape=hm (G4/A100/H100).
+_HIGH_MEM_GPUS = frozenset({"T4"})
 
 # Verified Hugging Face directory globs inside unsloth/Qwen4-35B-A3B-GGUF.
 # Shard 1 holds model+experts; shard 2 holds the ~11 GB IQ4_NL engram table.
@@ -130,6 +131,241 @@ def _is_allocation_refused(exc: Exception) -> bool:
     return "allocation refused" in text or "precondition failed" in text
 
 
+def _find_colab_python() -> str | None:
+    """Return the interpreter used by the installed `colab` CLI entry point."""
+    exe = shutil.which("colab")
+    if not exe:
+        return None
+    try:
+        first = Path(exe).read_text("utf-8", "replace").splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    if not first.startswith("#!"):
+        return None
+    parts = shlex.split(first[2:].strip())
+    if not parts:
+        return None
+    candidate = parts[0]
+    if Path(candidate).name == "env" and len(parts) > 1:
+        candidate = shutil.which(parts[1]) or ""
+    return candidate if candidate and Path(candidate).exists() else None
+
+
+def _colab_helper_cmd(helper_args: list[str]) -> list[str] | None:
+    py = _find_colab_python()
+    if not py:
+        return None
+    return [py, str(Path(__file__).resolve()), "--colab-helper", *helper_args]
+
+
+def _colab_helper_main(argv: list[str]) -> int:
+    """Internal helper run under the Colab CLI's venv Python.
+
+    Workarounds for the tunnel assignment endpoint's ~30s 503 timeout:
+      attach  adopt an untracked runtime (e.g. one started from the web UI)
+      create  allocate through the async Public API (colaboratory.googleapis.com)
+    """
+    import sys
+    import uuid
+
+    parser = argparse.ArgumentParser(prog="deploy_qwen4.py --colab-helper")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    attach_p = sub.add_parser("attach")
+    attach_p.add_argument("--name", required=True)
+    attach_p.add_argument("--gpu", required=True)
+    attach_p.add_argument("--high-mem", action="store_true")
+    create_p = sub.add_parser("create")
+    create_p.add_argument("--name", required=True)
+    create_p.add_argument("--gpu", required=True)
+    create_p.add_argument("--project", required=True)
+    create_p.add_argument("--high-mem", action="store_true")
+    create_p.add_argument("--wait", type=float, default=300.0)
+    args = parser.parse_args(argv)
+
+    try:
+        from colab_cli.auth import AuthProvider, get_credentials
+        from colab_cli.client import Client, Prod
+        from colab_cli.state import SessionState, StateStore
+    except Exception as exc:
+        print(f"colab_cli unavailable: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        session = get_credentials(AuthProvider.OAUTH2)
+        client = Client(Prod(), session)
+        store = StateStore()
+    except Exception as exc:
+        print(f"Colab CLI auth/state error: {exc}", file=sys.stderr)
+        return 1
+
+    gpu = args.gpu.strip().upper()
+    cpu = gpu in ("", "CPU", "NONE")
+
+    def _matches(a) -> bool:
+        if cpu:
+            if a.accelerator.value.upper() not in ("", "NONE"):
+                return False
+        elif a.accelerator.value.upper() != gpu:
+            return False
+        if args.high_mem and (cpu or gpu == "T4"):
+            return a.machine_shape.name == "HIGH_RAM"
+        return True
+
+    def _session_for(a) -> SessionState:
+        p = a.runtime_proxy_info
+        return SessionState(
+            name=args.name,
+            token=p.token,
+            url=p.url,
+            endpoint=a.endpoint,
+            token_expires_at=p.expires_at(),
+            variant=a.variant.name,
+            accelerator=a.accelerator.value,
+            machine_shape=a.machine_shape.name,
+        )
+
+    def _register_from_tunnel(runtime_url: str) -> str | None:
+        for _ in range(10):
+            try:
+                assignments = client.list_assignments()
+            except Exception as exc:
+                print(f"Listing Colab assignments failed: {exc}", file=sys.stderr)
+                assignments = []
+            for a in assignments:
+                if a.runtime_proxy_info.url.rstrip("/") == runtime_url.rstrip("/"):
+                    store.add(_session_for(a))
+                    return a.endpoint
+            time.sleep(2)
+        return None
+
+    if args.cmd == "attach":
+        try:
+            assignments = client.list_assignments()
+        except Exception as exc:
+            print(f"Listing Colab assignments failed: {exc}", file=sys.stderr)
+            return 1
+        tracked = {s.endpoint for s in store.list().values()}
+        candidates = [
+            a for a in assignments if a.endpoint not in tracked and _matches(a)
+        ]
+        if not candidates:
+            print(f"No untracked {args.gpu} assignment found.", file=sys.stderr)
+            return 4
+        if len(candidates) > 1:
+            print(
+                f"Multiple untracked {args.gpu} assignments found: "
+                + ", ".join(a.endpoint for a in candidates),
+                file=sys.stderr,
+            )
+            return 5
+        chosen = candidates[0]
+        store.add(_session_for(chosen))
+        print(f"ATTACHED {chosen.endpoint}", flush=True)
+        return 0
+
+    api = "https://colaboratory.googleapis.com/v1beta/"
+
+    def _call(method: str, path: str, *, timeout: float = 60.0, **kwargs):
+        headers = {"x-goog-user-project": args.project}
+        r = session.request(method, api + path, headers=headers, timeout=timeout, **kwargs)
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        if not r.ok:
+            err = body.get("error", {}) if isinstance(body, dict) else {}
+            raise RuntimeError(
+                f"HTTP {r.status_code} {err.get('status', '')}: "
+                f"{str(err.get('message', r.text))[:400]}"
+            )
+        return body
+
+    def _delete_runtime(rid: str) -> None:
+        try:
+            _call("DELETE", f"runtimes/{rid}", params={"allowMissing": "true"})
+        except Exception as exc:
+            print(
+                f"WARNING: could not delete Colab API runtime {rid}: {exc}",
+                file=sys.stderr,
+            )
+
+    rid = f"qwen4-{uuid.uuid4().hex[:12]}"
+    created = False
+    try:
+        specs_body = _call("GET", "runtimespecs")
+        specs = [
+            s
+            for s in specs_body.get("runtimeSpecs", [])
+            if s.get("eligible")
+            and str((s.get("key") or {}).get("accelerator", "")).upper() == gpu
+        ]
+        if not specs:
+            print(
+                f"No eligible Public API runtime spec for {args.gpu} "
+                f"(project {args.project}).",
+                file=sys.stderr,
+            )
+            return 1
+        preferred_shape = "SHAPE_HIGHMEM" if args.high_mem else "SHAPE_STANDARD"
+        specs.sort(
+            key=lambda s: (
+                (s.get("key") or {}).get("variant") != "VARIANT_GPU",
+                (s.get("key") or {}).get("shape") != preferred_shape,
+            )
+        )
+        spec_key = specs[0]["key"]
+        started = time.monotonic()
+        op = _call(
+            "POST",
+            "runtimes",
+            params={"runtimeId": rid, "requestId": str(uuid.uuid4())},
+            json={"runtimeSpec": spec_key},
+        )
+        created = True
+        while not op.get("done"):
+            if time.monotonic() - started > args.wait:
+                raise RuntimeError(f"timed out after {args.wait:.0f}s waiting for {args.gpu}")
+            op_name = op.get("name")
+            if not op_name:
+                raise RuntimeError("Public API returned an operation without a name")
+            tick = time.monotonic()
+            op = _call("GET", f"{op_name}:wait", params={"timeout": "30s"})
+            if not op.get("done") and time.monotonic() - tick < 5:
+                time.sleep(5)
+        if op.get("error"):
+            err = op["error"]
+            details = [
+                d.get("reason")
+                for d in err.get("details", [])
+                if isinstance(d, dict) and d.get("reason")
+            ]
+            msg = err.get("message") or ""
+            reason_text = ", ".join(details) or msg[:300]
+            print(f"Colab Public API error for {args.gpu}: {reason_text}", file=sys.stderr)
+            if created:
+                _delete_runtime(rid)
+            if "NO_RUNTIMES" in reason_text or "NO_RUNTIMES" in msg:
+                return 3
+            return 1
+        runtime = _call("GET", f"runtimes/{rid}")
+        info = runtime.get("connectionInfo") or {}
+        url = str(info.get("url", "")).rstrip("/")
+        if not url:
+            raise RuntimeError("Public API runtime has no connection URL")
+        endpoint = _register_from_tunnel(url)
+        if not endpoint:
+            raise RuntimeError(
+                "runtime started but did not appear in tunnel assignments"
+            )
+        print(f"READY {endpoint}", flush=True)
+        return 0
+    except Exception as exc:
+        print(f"Public API allocation failed for {args.gpu}: {exc}", file=sys.stderr)
+        if created:
+            _delete_runtime(rid)
+        return 1
+
+
 def parse_colab_sessions(text: str) -> list[tuple[str, str]]:
     """Parse `colab sessions` output into ``(local_name, endpoint)`` pairs.
 
@@ -176,6 +412,11 @@ def _validate_session(name: str) -> str:
 def _is_cpu_gpu(gpu: str) -> bool:
     """Return True when the requested Colab runtime is CPU-only."""
     return gpu.strip().upper() in ("", "CPU", "NONE")
+
+
+def _uses_high_mem(gpu: str, high_mem: bool) -> bool:
+    """Return True when `--high-mem` should be passed for this runtime."""
+    return high_mem and (_is_cpu_gpu(gpu) or gpu.strip().upper() in _HIGH_MEM_GPUS)
 
 
 def default_quant_for_gpu(gpu: str) -> str:
@@ -1160,6 +1401,7 @@ class KeeperConfig:
     max_rebuilds: int = 10
     ssh_identity: str | None = None
     hf_token: str | None = None
+    gcp_project: str | None = None
     stop_on_exit: bool = False
     script_path: Path = dataclasses.field(default_factory=lambda: Path(__file__).resolve())
 
@@ -1249,7 +1491,8 @@ class ColabKeeper:
             "state": self.state,
             "session": self.cfg.session,
             "gpu": self.cfg.gpu,
-            "high_mem": self.cfg.high_mem,
+            "high_mem": _uses_high_mem(self.cfg.gpu, self.cfg.high_mem),
+            "gcp_project": self.cfg.gcp_project,
             "quant": self.cfg.quant,
             "local_port": self.proxy.local_port,
             "remote_port": self.cfg.remote_port,
@@ -1327,7 +1570,47 @@ class ColabKeeper:
         _log(f"Stopped orphaned Colab session {endpoint!r}.")
         return True
 
-    def _cleanup_orphaned_sessions(self, *, reason: str, include_named: bool = False) -> int:
+    def _adopt_untracked_session(self, sessions: list[tuple[str, str]]) -> bool:
+        """Attach the requested GPU to an existing untracked server assignment.
+
+        Browser-created runtimes appear as ``[?]`` in `colab sessions` but the
+        0.8.x CLI has no attach command. Reuse them before letting the cleanup
+        pass stop (and bill) a perfectly good VM.
+        """
+        if not any(name == "?" for name, _ in sessions):
+            return False
+        helper_args = ["attach", "--name", self.cfg.session, "--gpu", self.cfg.gpu]
+        if _uses_high_mem(self.cfg.gpu, self.cfg.high_mem):
+            helper_args.append("--high-mem")
+        cmd = _colab_helper_cmd(helper_args)
+        if not cmd:
+            return False
+        try:
+            proc = self._run(cmd, check=False, capture=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            _log(f"Could not check existing untracked Colab sessions: {_fmt_err(exc)}")
+            return False
+        out = proc.stdout or ""
+        if proc.returncode == 0 and any(
+            line.startswith("ATTACHED ") for line in out.splitlines()
+        ):
+            endpoint = next(
+                line.split(None, 1)[1] for line in out.splitlines() if line.startswith("ATTACHED ")
+            )
+            _log(
+                f"Adopted existing untracked Colab session {endpoint!r} "
+                f"as {self.cfg.session!r}."
+            )
+            return True
+        return False
+
+    def _cleanup_orphaned_sessions(
+        self,
+        *,
+        reason: str,
+        include_named: bool = False,
+        sessions: list[tuple[str, str]] | None = None,
+    ) -> int:
         """Stop server-side assignments with no usable local session state.
 
         Orphaned assignments occupy the account's active-session slot and make
@@ -1335,7 +1618,7 @@ class ColabKeeper:
         only iterates local sessions, so orphans must be stopped by endpoint.
         """
         targets: list[str] = []
-        for name, endpoint in self._list_server_sessions():
+        for name, endpoint in (self._list_server_sessions() if sessions is None else sessions):
             if name == "?" or (include_named and name == self.cfg.session):
                 targets.append(endpoint)
         if not targets:
@@ -1500,15 +1783,77 @@ class ColabKeeper:
         gpus = [self.cfg.gpu]
         if self.cfg.gpu.upper() == "L4":
             gpus.append("T4")
-        # Clear orphaned server-side assignments (e.g. left by a previous
-        # killed or timed-out `colab new`) before attempting allocation.
-        self._cleanup_orphaned_sessions(reason="before creating a session")
+        # Reuse a matching untracked runtime (e.g. allocated in the web UI);
+        # otherwise clear orphans left by a killed/timed-out `colab new`.
+        server_sessions = self._list_server_sessions()
+        if self._adopt_untracked_session(server_sessions):
+            return
+        self._cleanup_orphaned_sessions(
+            reason="before creating a session", sessions=server_sessions
+        )
         for idx, gpu in enumerate(gpus):
+            high_mem = _uses_high_mem(gpu, self.cfg.high_mem)
+            if (
+                self.cfg.gcp_project
+                and not _is_cpu_gpu(gpu)
+                and gpu.upper() != "T4"
+            ):
+                helper_args = [
+                    "create",
+                    "--name",
+                    self.cfg.session,
+                    "--gpu",
+                    gpu,
+                    "--project",
+                    self.cfg.gcp_project,
+                    "--wait",
+                    str(int(max(30.0, SESSION_CREATE_TIMEOUT - 30.0))),
+                ]
+                if high_mem:
+                    helper_args.append("--high-mem")
+                cmd = _colab_helper_cmd(helper_args)
+                if cmd:
+                    _log(
+                        f"Creating session {self.cfg.session!r} ({gpu}) via Colab Public API "
+                        f"(project {self.cfg.gcp_project})..."
+                    )
+                    t0 = time.monotonic()
+                    try:
+                        proc = self._run_annotated(
+                            f"waiting for {gpu} session {self.cfg.session!r} via Public API",
+                            cmd,
+                            check=True,
+                            capture=True,
+                            timeout=SESSION_CREATE_TIMEOUT,
+                        )
+                        out = proc.stdout or ""
+                        if proc.returncode == 0 and any(
+                            line.startswith("READY ") for line in out.splitlines()
+                        ):
+                            _log(
+                                f"Session {self.cfg.session!r} ready on {gpu} via Public API "
+                                f"in {time.monotonic() - t0:.0f}s"
+                            )
+                            return
+                        exc: Exception = RuntimeError(
+                            "Public API helper did not confirm a READY session: "
+                            + (proc.stderr or out)[-500:]
+                        )
+                    except (OSError, subprocess.SubprocessError) as public_exc:
+                        exc = public_exc
+                    if idx + 1 < len(gpus):
+                        fallback = gpus[idx + 1]
+                        mem_note = "High-RAM" if _uses_high_mem(fallback, self.cfg.high_mem) else "standard RAM"
+                        _log(
+                            f"GPU {gpu} unavailable via Public API ({_fmt_err(exc)}); "
+                            f"falling back to {fallback} ({mem_note})..."
+                        )
+                        continue
+                    raise exc
             if _is_cpu_gpu(gpu):
                 cmd = ["colab", "new", "-s", self.cfg.session]
             else:
                 cmd = ["colab", "new", "-s", self.cfg.session, "--gpu", gpu]
-            high_mem = self.cfg.high_mem and gpu.strip().upper() not in _SINGLE_SHAPE_GPUS
             if high_mem:
                 cmd.append("--high-mem")
             _log(f"Creating session {self.cfg.session!r} ({gpu}, high_mem={high_mem})... (this can take 1-3 min)")
@@ -1536,7 +1881,7 @@ class ColabKeeper:
                         continue
                     if idx + 1 < len(gpus):
                         fallback = gpus[idx + 1]
-                        mem_note = "High-RAM" if self.cfg.high_mem else "standard RAM"
+                        mem_note = "High-RAM" if _uses_high_mem(fallback, self.cfg.high_mem) else "standard RAM"
                         _log(
                             f"GPU {gpu} unavailable or session creation failed ({_fmt_err(exc)}); "
                             f"falling back to {fallback} ({mem_note})..."
@@ -1715,7 +2060,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--colab-watch", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--session", default="qwen4", help="Colab session name (default: qwen4).")
     p.add_argument("--gpu", default="L4", help="Colab GPU type (default: L4 with automatic fallback to T4; e.g. A100, or CPU for a CPU-only runtime).")
-    p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM (default: enabled).")
+    p.add_argument("--high-mem", action=argparse.BooleanOptionalAction, default=True, help="Request High-RAM VM for T4/CPU runtimes only (default: enabled).")
     p.add_argument("--quant", default=None, choices=sorted(QUANTS), help="Quant slug (default: iq4-xs/UD-IQ4_XS on L4/T4/CPU, iq4-nl/UD-IQ4_NL on higher GPUs).")
     p.add_argument("--ctx-size", type=int, default=None, help="Override context size.")
     p.add_argument("--parallel", "-np", type=int, default=None, help="Parallel llama-server slots sharing unified KV (default: 2 on GPU, 1 on CPU).")
@@ -1730,6 +2075,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--max-rebuilds", type=int, default=10, help="Circuit breaker max rebuilds (0=unlimited, default: 10).")
     p.add_argument("--ssh-identity", "-i", default=None, help="Ed25519/ECDSA key path (.pub or private).")
     p.add_argument("--hf-token-file", type=Path, default=None, help="Optional file containing HF_TOKEN.")
+    p.add_argument("--gcp-project", default=os.environ.get("COLAB_GCP_PROJECT"), help="GCP project ID with colaboratory.googleapis.com enabled; allocate premium GPUs through the async Public API instead of the CLI's 30s-timeout tunnel assign.")
     p.add_argument("--stop-on-exit", action="store_true", help="Stop Colab VM on Ctrl-C.")
     args = p.parse_args(argv)
     if args.quant is None:
@@ -1738,6 +2084,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv[:1] == ["--colab-helper"]:
+        return _colab_helper_main(raw_argv[1:])
     args = parse_args(argv)
     if args.remote:
         ensure_remote_ready(
@@ -1771,6 +2120,7 @@ def main(argv: list[str] | None = None) -> int:
         max_rebuilds=args.max_rebuilds,
         ssh_identity=args.ssh_identity,
         hf_token=hf_token or None,
+        gcp_project=args.gcp_project,
         stop_on_exit=args.stop_on_exit,
     )
     return ColabKeeper(cfg).run()
