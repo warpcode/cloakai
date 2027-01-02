@@ -121,7 +121,7 @@ Run scripts relative to this skill's directory (`<skill-dir>/scripts/...`):
 | Script | Purpose | Invocation |
 |---|---|---|
 | `@scripts/sync.sh` | Safely sync the current branch with remote changes via fetch and non-interactive rebase, auto-stashing tracked modifications | `bash <skill-dir>/scripts/sync.sh [--dry-run] [remote] [branch]` |
-| `@scripts/pr_sync.sh` | Merge a base ref into a PR branch in an isolated worktree, then validate and push | `bash <skill-dir>/scripts/pr_sync.sh <pr-or-branch> [-R <owner/repo>] [--base <ref>] [--run-validate] [--continue \| --abort]` |
+| `@scripts/pr_sync.sh` | Merge a base ref into a PR branch in an isolated worktree, then validate and push | `bash <skill-dir>/scripts/pr_sync.sh [-R\|--repo <owner/repo>] [--base <ref>] [--run-validate] [--continue \| --abort] <pr-or-branch>` (options may precede or follow `<pr-or-branch>`) |
 
 `pr_sync.sh` delegates worktree creation/cleanup and optional validation to the
 sibling `git-worktrees` skill (`<skill-dir>/../git-worktrees/scripts/worktrees.sh`

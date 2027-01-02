@@ -7,7 +7,9 @@ export PAGER=cat
 
 usage() {
   cat <<'EOF'
-Usage: pr_sync.sh <pr-number-or-branch> [OPTIONS]
+Usage: pr_sync.sh [OPTIONS] <pr-number-or-branch>
+
+Options may precede or follow <pr-number-or-branch>.
 
 Synchronizes a PR branch with a base ref inside an isolated worktree
 following repository safety invariants.
@@ -47,63 +49,90 @@ if [[ $# -eq 0 ]]; then
   exit 0
 fi
 
+require_value() {
+  local flag="$1"
+  local value="${2:-}"
+  if [[ $# -lt 2 || -z "$value" ]]; then
+    echo "Error: Option $flag requires a value." >&2
+    usage >&2
+    exit 1
+  fi
+  if [[ "$value" == -* ]]; then
+    echo "Error: Option $flag value cannot start with '-': $value" >&2
+    usage >&2
+    exit 1
+  fi
+}
+
 TARGET=""
 REPO=""
 BASE_REF=""
 CONTINUE=0
 ABORT=0
 RUN_VALIDATE=0
+PARSE_OPTS=1
 
 while [[ $# -gt 0 ]]; do
-  case "$1" in
-    -R|--repo)
-      if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        echo "Error: Option $1 requires a value." >&2
-        exit 1
-      fi
-      REPO="$2"
-      shift 2
-      ;;
-    --base)
-      if [[ $# -lt 2 || -z "${2:-}" ]]; then
-        echo "Error: Option $1 requires a value." >&2
-        exit 1
-      fi
-      BASE_REF="$2"
-      shift 2
-      ;;
-    --continue)
-      CONTINUE=1
-      shift
-      ;;
-    --run-validate)
-      RUN_VALIDATE=1
-      shift
-      ;;
-    --abort)
-      ABORT=1
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    -*)
-      echo "Unknown option: $1" >&2
-      exit 1
-      ;;
-    *)
-      if [[ -z "$TARGET" ]]; then
-        TARGET="$1"
+  if [[ $PARSE_OPTS -eq 1 ]]; then
+    case "$1" in
+      -R|--repo)
+        require_value "$1" "${2:-}"
+        REPO="$2"
+        shift 2
+        continue
+        ;;
+      --base)
+        require_value "$1" "${2:-}"
+        BASE_REF="$2"
+        shift 2
+        continue
+        ;;
+      --continue)
+        CONTINUE=1
         shift
-      else
-        echo "Error: Unexpected extra argument: $1" >&2
+        continue
+        ;;
+      --run-validate)
+        RUN_VALIDATE=1
+        shift
+        continue
+        ;;
+      --abort)
+        ABORT=1
+        shift
+        continue
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      --)
+        PARSE_OPTS=0
+        shift
+        continue
+        ;;
+      -*)
+        echo "Unknown option: $1" >&2
         usage >&2
         exit 1
-      fi
-      ;;
-  esac
+        ;;
+    esac
+  fi
+  if [[ -z "$TARGET" ]]; then
+    TARGET="$1"
+    shift
+  else
+    echo "Error: Unexpected extra argument: $1" >&2
+    usage >&2
+    exit 1
+  fi
 done
+
+if [[ $CONTINUE -eq 1 && $ABORT -eq 1 ]]; then
+  echo "Error: --continue and --abort are mutually exclusive." >&2
+  usage >&2
+  exit 1
+fi
 
 if [[ -z "$TARGET" ]]; then
   echo "Error: Missing required <pr-number-or-branch> argument." >&2
@@ -147,7 +176,14 @@ if [[ -z "$SAFE_NAME" ]]; then
   echo "Error: Could not derive a safe worktree name from branch '$BRANCH'." >&2
   exit 1
 fi
-WT_PATH="${TMPDIR:-/tmp}/wt-${SAFE_NAME}"
+WT_BASE="${TMPDIR:-/tmp}"
+WT_BASE="${WT_BASE%/}"
+WT_BASE="${WT_BASE:-/}"
+if [[ "$WT_BASE" == -* ]]; then
+  echo "Error: TMPDIR cannot start with '-': $WT_BASE" >&2
+  exit 1
+fi
+WT_PATH="${WT_BASE}/wt-${SAFE_NAME}"
 if [[ -L "$WT_PATH" ]]; then
   echo "Error: Refusing to operate on symlink worktree path $WT_PATH." >&2
   exit 1
@@ -180,9 +216,11 @@ if [[ $CONTINUE -eq 1 ]]; then
     exit 1
   fi
 
-  echo "Committing resolved merge..."
   if git -C "$WT_PATH" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    echo "Committing resolved merge..."
     git -C "$WT_PATH" -c core.editor=true commit --no-edit
+  else
+    echo "No merge commit pending (MERGE_HEAD absent); proceeding."
   fi
 
   echo "Running validation suite in worktree..."
@@ -214,6 +252,11 @@ if [[ "$BASE_REF" == */* ]]; then
   if git config --get "remote.${CANDIDATE_REMOTE}.url" >/dev/null 2>&1; then
     git fetch "$CANDIDATE_REMOTE" "${BASE_REF#"$CANDIDATE_REMOTE"/}"
   fi
+fi
+
+if ! git rev-parse --verify --quiet "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+  echo "Error: Base ref '$BASE_REF' does not resolve to a commit." >&2
+  exit 1
 fi
 
 echo "Creating isolated worktree at $WT_PATH..."
