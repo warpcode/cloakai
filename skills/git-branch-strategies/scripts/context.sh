@@ -265,8 +265,9 @@ main() {
     exit 1
   fi
 
-  # Fetch base from origin if only available remotely
-  if [[ "${base_local}" == "No" && "${base_remote}" == "Yes" ]]; then
+  # Fetch base from origin if only available remotely or explicitly origin/*
+  if [[ "${base_remote}" == "Yes" \
+    && ( "${base_local}" == "No" || "${base_branch}" == origin/* ) ]]; then
     local base_ref_name="${base_branch#origin/}"
     local tracking_ref="refs/remotes/origin/${base_ref_name}"
     if ! git fetch origin \

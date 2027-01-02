@@ -267,6 +267,7 @@ class TestBranchesAndContext(unittest.TestCase):
         _git(seed, "add", "README.md")
         _git(seed, "commit", "-q", "--amend", "-m", "rewritten other-base")
         _git(seed, "push", "-q", "--force", "origin", "other-base")
+        expected_sha = _git(seed, "rev-parse", "other-base").stdout.strip()
 
         res_fp = subprocess.run(
             [CONTEXT_SH, "other-base", "feat/x"],
@@ -277,10 +278,35 @@ class TestBranchesAndContext(unittest.TestCase):
         self._track_context_dir(res_fp.stdout)
         self.assertEqual(res_fp.returncode, 0, msg=f"stdout={res_fp.stdout}\nstderr={res_fp.stderr}")
         self.assertIn("| Base on origin | Yes |", res_fp.stdout)
+        self.assertEqual(
+            _git(clone, "rev-parse", "refs/remotes/origin/other-base").stdout.strip(),
+            expected_sha,
+        )
         match_fp = re.search(r"Files are in `([^`]+)/`", res_fp.stdout)
         self.assertIsNotNone(match_fp, msg=res_fp.stdout)
         with open(os.path.join(match_fp.group(1), "commits.log"), encoding="utf-8") as fh:
             self.assertTrue(fh.read().strip(), "commits.log should not be empty after force-push")
+
+        # Force-push a second time and verify cached origin/<base> also refreshes.
+        with open(os.path.join(seed, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("rewritten base 2\n")
+        _git(seed, "add", "README.md")
+        _git(seed, "commit", "-q", "--amend", "-m", "rewritten other-base 2")
+        _git(seed, "push", "-q", "--force", "origin", "other-base")
+        expected_sha_2 = _git(seed, "rev-parse", "other-base").stdout.strip()
+
+        res_fp2 = subprocess.run(
+            [CONTEXT_SH, "origin/other-base", "feat/x"],
+            cwd=clone,
+            capture_output=True,
+            text=True,
+        )
+        self._track_context_dir(res_fp2.stdout)
+        self.assertEqual(res_fp2.returncode, 0, msg=f"stdout={res_fp2.stdout}\nstderr={res_fp2.stderr}")
+        self.assertEqual(
+            _git(clone, "rev-parse", "refs/remotes/origin/other-base").stdout.strip(),
+            expected_sha_2,
+        )
 
 
 if __name__ == "__main__":
