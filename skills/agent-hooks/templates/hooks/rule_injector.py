@@ -92,7 +92,7 @@ def strip_comments_multiline(text: str) -> str:
             if ch in ('"', "'") and _can_open_quote(text, i):
                 quote = ch
                 out.append(ch)
-            elif ch == "#" and (i == 0 or text[i - 1] in (" ", "\t", "\n")):
+            elif ch == "#" and (i == 0 or text[i - 1].isspace()):
                 while i < length and text[i] != "\n":
                     i += 1
                 continue
@@ -442,11 +442,17 @@ def _find_matching_brace(glob: str, start: int) -> tuple[int, list[str]] | None:
 def _escape_char_class_body(body: str) -> str:
     """Escape regex metacharacters and set ops inside a [...] class."""
     out: list[str] = []
+    length = len(body)
     for i, ch in enumerate(body):
         if i == 0 and ch == "]":
             out.append(r"\]")
         elif ch in ("\\", "[", "&", "|", "~"):
             out.append("\\" + ch)
+        elif ch == "-" and (
+            (i > 0 and body[i - 1] == "-")
+            or (i + 1 < length and body[i + 1] == "-")
+        ):
+            out.append(r"\-")
         else:
             out.append(ch)
     return "".join(out)
@@ -482,6 +488,8 @@ def _glob_fragment_to_regex(glob: str) -> str:
                 if body.startswith(("!", "^")):
                     inner = body[1:]
                     escaped = _escape_char_class_body(inner)
+                    if "/" not in inner and escaped.startswith("-"):
+                        escaped = r"\-" + escaped[1:]
                     prefix = "[^" if "/" in inner else "[^/"
                     out.append(f"{prefix}{escaped}]")
                 else:

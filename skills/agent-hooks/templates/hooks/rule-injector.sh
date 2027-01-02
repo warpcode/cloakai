@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # rule-injector.sh: Inject path-scoped rules matching modified repository files
 set -euo pipefail
+unset CDPATH
 
-SRC="${BASH_SOURCE[0]}"
-while [[ -L "${SRC}" ]]; do
-  SRC_DIR="$(cd -P "$(dirname "${SRC}")" && pwd)"
-  LINK_TARGET="$(readlink "${SRC}")"
-  if [[ "${LINK_TARGET}" == /* ]]; then
-    SRC="${LINK_TARGET}"
+src="${BASH_SOURCE[0]}"
+while [[ -L "${src}" ]]; do
+  src_dir="$(cd -P "$(dirname "${src}")" && pwd)"
+  link_target="$(readlink "${src}")"
+  if [[ "${link_target}" == /* ]]; then
+    src="${link_target}"
   else
-    SRC="${SRC_DIR}/${LINK_TARGET}"
+    src="${src_dir}/${link_target}"
   fi
 done
-SCRIPT_DIR="$(cd -P "$(dirname "${SRC}")" && pwd)"
+SCRIPT_DIR="$(cd -P "$(dirname "${src}")" && pwd)"
 
 if ! command -v python3 >/dev/null 2>&1; then
   echo '{}'
@@ -31,9 +32,12 @@ collect_changed() {
   git ls-files -z --others --exclude-standard 2>/dev/null || true
 }
 
-changed_bytes="$(collect_changed | wc -c | tr -d ' ')"
-if [[ "${changed_bytes}" -gt 0 ]]; then
-  collect_changed | python3 "${SCRIPT_DIR}/rule_injector.py" --nul
+tmp_file="$(mktemp)"
+trap 'rm -f "${tmp_file}"' EXIT
+collect_changed >"${tmp_file}"
+
+if [[ -s "${tmp_file}" ]]; then
+  python3 "${SCRIPT_DIR}/rule_injector.py" --nul <"${tmp_file}"
 else
   { git log -n 1 -z --name-only --pretty=format: 2>/dev/null || true; } \
     | python3 "${SCRIPT_DIR}/rule_injector.py" --nul

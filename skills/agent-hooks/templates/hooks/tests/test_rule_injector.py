@@ -92,6 +92,10 @@ class TestRuleInjector(unittest.TestCase):
             rule_injector.split_top_level_commas("src/[a,b].ts, docs/*.md"),
             ["src/[a,b].ts", "docs/*.md"],
         )
+        self.assertEqual(
+            rule_injector.split_top_level_commas("src/[a,b.ts"),
+            ["src/[a,b.ts"],
+        )
 
     def test_leading_closing_bracket_in_flow_and_comma_split(self):
         sample = "[src/[]a,b].ts, docs/*.md]"
@@ -165,6 +169,14 @@ class TestRuleInjector(unittest.TestCase):
         )
         self.assertIsNotNone(parsed_scalar)
         self.assertEqual(parsed_scalar[0], ["it's/*.ts"])
+        parsed_multi = rule_injector.parse_frontmatter(
+            "---\npaths: [\n  it's/*.ts # comment\n]\n---\nX\n"
+        )
+        self.assertEqual(parsed_multi, (["it's/*.ts"], "X\n"))
+        self.assertEqual(
+            rule_injector.strip_comments_multiline("a\r# comment\nb"),
+            "a\r\nb",
+        )
 
     def test_negated_char_class_excludes_slash_and_leading_bracket(self):
         self._write_rule(
@@ -194,6 +206,15 @@ class TestRuleInjector(unittest.TestCase):
             rx_and = rule_injector.glob_to_regex("src/[a&&b].ts")
             rx_tilde = rule_injector.glob_to_regex("src/[a~~b].ts")
             rx_or = rule_injector.glob_to_regex("src/[a||b].ts")
+            rx_nested = rule_injector.glob_to_regex("src/[[a].ts")
+            rx_dd1 = rule_injector.glob_to_regex("src/[a-z--m].ts")
+            rx_dd2 = rule_injector.glob_to_regex("src/[a--m].ts")
+            rx_dd3 = rule_injector.glob_to_regex("src/[!--0].ts")
+            rx_neg_da = rule_injector.glob_to_regex("src/[!-a].ts")
+            rx_neg_db = rule_injector.glob_to_regex("src/[!-b].ts")
+            rx_neg_dcaret = rule_injector.glob_to_regex("src/[!-^].ts")
+            rx_neg_ddot = rule_injector.glob_to_regex("src/[!-.].ts")
+            rx_caret_ddot = rule_injector.glob_to_regex("src/[^-.].ts")
         self.assertEqual(caught, [], msg=[str(w.message) for w in caught])
         self.assertIsNotNone(rx_bs)
         self.assertIsNotNone(rx_bs.match("src/\\b.ts"))
@@ -203,13 +224,41 @@ class TestRuleInjector(unittest.TestCase):
         self.assertIsNotNone(rx_and)
         self.assertIsNotNone(rx_tilde)
         self.assertIsNotNone(rx_or)
+        self.assertIsNotNone(rx_nested)
+        self.assertIsNotNone(rx_nested.match("src/[.ts"))
+        self.assertIsNotNone(rx_nested.match("src/a.ts"))
+        self.assertIsNotNone(rx_dd1)
+        self.assertIsNotNone(rx_dd2)
+        self.assertIsNotNone(rx_dd3)
+        self.assertIsNotNone(rx_neg_da)
+        self.assertIsNone(rx_neg_da.match("src/-.ts"))
+        self.assertIsNone(rx_neg_da.match("src/a.ts"))
+        self.assertIsNone(rx_neg_da.match("src//.ts"))
+        self.assertIsNotNone(rx_neg_da.match("src/0.ts"))
+        self.assertIsNotNone(rx_neg_da.match("src/A.ts"))
+        self.assertIsNotNone(rx_neg_da.match("src/b.ts"))
+        self.assertIsNotNone(rx_neg_db)
+        self.assertIsNotNone(rx_neg_db.match("src/a.ts"))
+        self.assertIsNone(rx_neg_db.match("src/-.ts"))
+        self.assertIsNone(rx_neg_db.match("src/b.ts"))
+        self.assertIsNotNone(rx_neg_dcaret)
+        self.assertIsNone(rx_neg_dcaret.match("src/-.ts"))
+        self.assertIsNone(rx_neg_dcaret.match("src/^.ts"))
+        self.assertIsNotNone(rx_neg_dcaret.match("src/0.ts"))
+        self.assertIsNotNone(rx_neg_dcaret.match("src/A.ts"))
+        for rx_dot in (rx_neg_ddot, rx_caret_ddot):
+            self.assertIsNotNone(rx_dot)
+            self.assertIsNotNone(rx_dot.match("src/0.ts"))
+            self.assertIsNone(rx_dot.match("src/-.ts"))
+            self.assertIsNone(rx_dot.match("src/..ts"))
+            self.assertIsNone(rx_dot.match("src//.ts"))
 
     def test_star_and_question_do_not_cross_slash_and_strict_anchor(self):
         rx_star = rule_injector.glob_to_regex("src/*.ts")
         rx_q = rule_injector.glob_to_regex("src?a.ts")
         self.assertIsNotNone(rx_star.match("src/a.ts"))
         self.assertIsNone(rx_star.match("src/sub/a.ts"))
-        self.assertIsNotNone(rx_star.match("src/a.ts") and rx_q.match("srcXa.ts"))
+        self.assertIsNotNone(rx_q.match("srcXa.ts"))
         self.assertIsNone(rx_q.match("src/a.ts"))
 
         self._write_rule(
@@ -275,7 +324,7 @@ class TestRuleInjector(unittest.TestCase):
         self._write_rule(
             ".claude/rules",
             "bad-trailer.md",
-            '---\npaths: [\n  "t.ts"\n] trailing\n---\nBAD_T\n',
+            '---\npaths: [\n  "t.ts",\n] trailing\n---\nBAD_T\n',
         )
         self._write_rule(
             ".claude/rules",
@@ -428,6 +477,99 @@ class TestRuleInjector(unittest.TestCase):
         )
         self.assertEqual(res_no_py.returncode, 0, msg=res_no_py.stderr)
         self.assertEqual(json.loads(res_no_py.stdout), {})
+
+    def test_wrapper_cdpath_and_all_git_nul_paths(self):
+        # CDPATH pointing at a parent dir containing hooks/ must not duplicate SCRIPT_DIR.
+        cdpath_root = self.root / "cdpath-root"
+        hooks_copy = cdpath_root / "hooks"
+        hooks_copy.mkdir(parents=True)
+        shutil.copy2(INJECTOR_SH, hooks_copy / "rule-injector.sh")
+        shutil.copy2(HOOKS_DIR / "rule_injector.py", hooks_copy / "rule_injector.py")
+        cd_env = {**os.environ, "CDPATH": str(cdpath_root)}
+        res_cd = subprocess.run(
+            ["bash", "hooks/rule-injector.sh"],
+            cwd=str(cdpath_root),
+            capture_output=True,
+            text=True,
+            env=cd_env,
+        )
+        self.assertEqual(res_cd.returncode, 0, msg=res_cd.stderr)
+        self.assertEqual(json.loads(res_cd.stdout), {})
+
+        # Unborn repo: staged control-char file (git diff -z --cached).
+        unborn_staged = self.root / "unborn-staged"
+        unborn_staged.mkdir()
+        self._init_git(unborn_staged)
+        rule_dir = unborn_staged / ".claude" / "rules"
+        rule_dir.mkdir(parents=True)
+        (rule_dir / "tab.md").write_text('---\npaths: "a\\tb.ts"\n---\nTAB_STAGED\n', encoding="utf-8")
+        (unborn_staged / "a\tb.ts").write_text("v1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(unborn_staged), "add", "a\tb.ts"], check=True)
+        res_staged = subprocess.run(
+            ["bash", str(INJECTOR_SH)], cwd=str(unborn_staged), capture_output=True, text=True
+        )
+        self.assertEqual(res_staged.returncode, 0, msg=res_staged.stderr)
+        self.assertIn(
+            "TAB_STAGED",
+            json.loads(res_staged.stdout)["hookSpecificOutput"]["additionalContext"],
+        )
+
+        # Unborn repo: intent-to-add unstaged control-char file (git diff -z fallback).
+        unborn_unstaged = self.root / "unborn-unstaged"
+        unborn_unstaged.mkdir()
+        self._init_git(unborn_unstaged)
+        u_rule_dir = unborn_unstaged / ".claude" / "rules"
+        u_rule_dir.mkdir(parents=True)
+        (u_rule_dir / "bell.md").write_text(
+            '---\npaths: "c\\ad.ts"\n---\nBELL_UNSTAGED\n', encoding="utf-8"
+        )
+        bell_file = unborn_unstaged / "c\x07d.ts"
+        bell_file.write_text("v1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(unborn_unstaged), "add", "-N", "c\x07d.ts"], check=True)
+        bell_file.write_text("v2\n", encoding="utf-8")
+        res_unstaged = subprocess.run(
+            ["bash", str(INJECTOR_SH)], cwd=str(unborn_unstaged), capture_output=True, text=True
+        )
+        self.assertEqual(res_unstaged.returncode, 0, msg=res_unstaged.stderr)
+        self.assertIn(
+            "BELL_UNSTAGED",
+            json.loads(res_unstaged.stdout)["hookSpecificOutput"]["additionalContext"],
+        )
+
+        # Committed clean repo: git log -n 1 -z fallback.
+        committed = self.root / "committed"
+        committed.mkdir()
+        self._init_git(committed)
+        c_rule_dir = committed / ".claude" / "rules"
+        c_rule_dir.mkdir(parents=True)
+        (c_rule_dir / "ctrl.md").write_text(
+            '---\npaths: "a\x01b.ts"\n---\nCTRL_LOG\n', encoding="utf-8"
+        )
+        ctrl_file = committed / "a\x01b.ts"
+        ctrl_file.write_text("v1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(committed), "add", "."], check=True)
+        subprocess.run(
+            ["git", "-C", str(committed), "commit", "-q", "-m", "add ctrl file"], check=True
+        )
+        res_log = subprocess.run(
+            ["bash", str(INJECTOR_SH)], cwd=str(committed), capture_output=True, text=True
+        )
+        self.assertEqual(res_log.returncode, 0, msg=res_log.stderr)
+        self.assertIn(
+            "CTRL_LOG",
+            json.loads(res_log.stdout)["hookSpecificOutput"]["additionalContext"],
+        )
+
+        # Tracked modification: git diff -z --name-only HEAD.
+        ctrl_file.write_text("v2\n", encoding="utf-8")
+        res_mod = subprocess.run(
+            ["bash", str(INJECTOR_SH)], cwd=str(committed), capture_output=True, text=True
+        )
+        self.assertEqual(res_mod.returncode, 0, msg=res_mod.stderr)
+        self.assertIn(
+            "CTRL_LOG",
+            json.loads(res_mod.stdout)["hookSpecificOutput"]["additionalContext"],
+        )
 
 
 if __name__ == "__main__":
