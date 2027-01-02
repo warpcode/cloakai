@@ -42,14 +42,12 @@ resolve_default_base() {
   echo "origin/master"
 }
 
-if [[ $# -eq 0 || "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then
+if [[ $# -eq 0 ]]; then
   usage
   exit 0
 fi
 
-TARGET="$1"
-shift
-
+TARGET=""
 REPO=""
 BASE_REF=""
 CONTINUE=0
@@ -59,10 +57,18 @@ RUN_VALIDATE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -R|--repo)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "Error: Option $1 requires a value." >&2
+        exit 1
+      fi
       REPO="$2"
       shift 2
       ;;
     --base)
+      if [[ $# -lt 2 || -z "${2:-}" ]]; then
+        echo "Error: Option $1 requires a value." >&2
+        exit 1
+      fi
       BASE_REF="$2"
       shift 2
       ;;
@@ -82,12 +88,28 @@ while [[ $# -gt 0 ]]; do
       usage
       exit 0
       ;;
-    *)
+    -*)
       echo "Unknown option: $1" >&2
       exit 1
       ;;
+    *)
+      if [[ -z "$TARGET" ]]; then
+        TARGET="$1"
+        shift
+      else
+        echo "Error: Unexpected extra argument: $1" >&2
+        usage >&2
+        exit 1
+      fi
+      ;;
   esac
 done
+
+if [[ -z "$TARGET" ]]; then
+  echo "Error: Missing required <pr-number-or-branch> argument." >&2
+  usage >&2
+  exit 1
+fi
 
 REPO_ARGS=()
 [[ -n "$REPO" ]] && REPO_ARGS=(--repo "$REPO")
@@ -125,7 +147,7 @@ if [[ -z "$SAFE_NAME" ]]; then
   echo "Error: Could not derive a safe worktree name from branch '$BRANCH'." >&2
   exit 1
 fi
-WT_PATH="/tmp/wt-${SAFE_NAME}"
+WT_PATH="${TMPDIR:-/tmp}/wt-${SAFE_NAME}"
 if [[ -L "$WT_PATH" ]]; then
   echo "Error: Refusing to operate on symlink worktree path $WT_PATH." >&2
   exit 1
@@ -159,7 +181,9 @@ if [[ $CONTINUE -eq 1 ]]; then
   fi
 
   echo "Committing resolved merge..."
-  git -C "$WT_PATH" commit --no-edit || true
+  if git -C "$WT_PATH" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    git -C "$WT_PATH" -c core.editor=true commit --no-edit
+  fi
 
   echo "Running validation suite in worktree..."
   if [[ $RUN_VALIDATE -eq 1 && -f "$WT_PATH/validate.sh" ]]; then

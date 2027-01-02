@@ -64,7 +64,7 @@ class TestPrSyncScript(unittest.TestCase):
             f.write("#!/usr/bin/env bash\nexit 0\n")
 
         branch = f"override-check-{os.getpid()}"
-        wt_path = f"/tmp/wt-{branch}"
+        wt_path = os.path.join(tempfile.gettempdir(), f"wt-{branch}")
         self.wt_paths.append(wt_path)
         os.makedirs(wt_path, exist_ok=True)
 
@@ -95,7 +95,7 @@ class TestPrSyncScript(unittest.TestCase):
     def test_default_base_resolves_origin_head_main_and_syncs(self):
         repo, origin_bare = self._init_repo_with_origin("main")
         branch = f"feat/sync-main-{os.getpid()}"
-        self.wt_paths.append(f"/tmp/wt-{branch.replace('/', '-')}")
+        self.wt_paths.append(os.path.join(tempfile.gettempdir(), f"wt-{branch.replace('/', '-')}"))
 
         _git(repo, "checkout", "-q", "-b", branch)
         with open(os.path.join(repo, "feature.txt"), "w", encoding="utf-8") as f:
@@ -141,7 +141,7 @@ class TestPrSyncScript(unittest.TestCase):
         _git(repo, "fetch", "-q", "upstream", "main")
 
         branch = f"feat/sync-upstream-{os.getpid()}"
-        self.wt_paths.append(f"/tmp/wt-{branch.replace('/', '-')}")
+        self.wt_paths.append(os.path.join(tempfile.gettempdir(), f"wt-{branch.replace('/', '-')}"))
 
         _git(repo, "checkout", "-q", "-b", branch)
         with open(os.path.join(repo, "pr.txt"), "w", encoding="utf-8") as f:
@@ -182,7 +182,7 @@ class TestPrSyncScript(unittest.TestCase):
         _git(repo, "commit", "-q", "-m", "epic commit")
 
         branch = f"issue/sub-sync-{os.getpid()}"
-        self.wt_paths.append(f"/tmp/wt-{branch.replace('/', '-')}")
+        self.wt_paths.append(os.path.join(tempfile.gettempdir(), f"wt-{branch.replace('/', '-')}"))
         _git(repo, "checkout", "-q", "-b", branch, "main")
         with open(os.path.join(repo, "sub.txt"), "w", encoding="utf-8") as f:
             f.write("sub work\n")
@@ -202,6 +202,48 @@ class TestPrSyncScript(unittest.TestCase):
         ls_tree = _git(repo, "ls-tree", "--name-only", f"origin/{branch}").stdout.splitlines()
         self.assertIn("epic.txt", ls_tree)
         self.assertIn("sub.txt", ls_tree)
+
+    def test_option_first_argument_order_and_missing_value(self):
+        repo, _ = self._init_repo_with_origin("main")
+        _git(repo, "checkout", "-q", "-b", "epic/402-optfirst")
+        with open(os.path.join(repo, "epic.txt"), "w", encoding="utf-8") as f:
+            f.write("epic commit\n")
+        _git(repo, "add", "epic.txt")
+        _git(repo, "commit", "-q", "-m", "epic commit")
+
+        branch = f"issue/optfirst-{os.getpid()}"
+        custom_tmp = os.path.join(self.tmp_dir, "custom-tmp")
+        os.makedirs(custom_tmp)
+        env = os.environ.copy()
+        env["TMPDIR"] = custom_tmp
+        self.wt_paths.append(os.path.join(custom_tmp, f"wt-{branch.replace('/', '-')}"))
+
+        _git(repo, "checkout", "-q", "-b", branch, "main")
+        with open(os.path.join(repo, "sub.txt"), "w", encoding="utf-8") as f:
+            f.write("sub work\n")
+        _git(repo, "add", "sub.txt")
+        _git(repo, "commit", "-q", "-m", "sub commit")
+        _git(repo, "push", "-q", "origin", branch)
+
+        _git(repo, "checkout", "-q", "main")
+        res = subprocess.run(
+            [PR_SYNC_SH, "--base", "epic/402-optfirst", branch],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+        self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
+        self.assertIn(custom_tmp, res.stdout)
+
+        res_missing = subprocess.run(
+            [PR_SYNC_SH, "--base"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(res_missing.returncode, 0)
+        self.assertIn("requires a value", res_missing.stderr)
 
 
 if __name__ == "__main__":
