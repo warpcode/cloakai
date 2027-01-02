@@ -9,6 +9,13 @@ disable-slash-command: true
 
 Structural guide for `SKILL.md` packages: layout, discovery paths, frontmatter, minimal descriptions, platform extensions, script packaging, evals, and container selection. Prompt body craft lives in `../agent-prompts/SKILL.md`.
 
+## When to Use
+
+- Use when creating, structuring, validating, or evaluating `SKILL.md` packages and root eval suites.
+- Use when deciding between Rules, Skills, Subagents, Commands, and Hooks (`#artifact-decision-matrix`).
+- Do NOT use for prompt body craft — route to `agent-prompts`.
+- Do NOT use for standalone rules, hooks, subagents, or legacy command migrations — route to `agent-rules`, `agent-hooks`, `agent-subagents`, or `agent-commands`.
+
 ## Package Layout
 
 Author one skill package against the open standard and mirror it into platform directories via symlinks or sync scripts rather than maintaining forks.
@@ -19,8 +26,7 @@ Author one skill package against the open standard and mirror it into platform d
 ├── references/         # Optional: supporting markdown docs loaded on demand
 ├── workflows/          # Optional: step-by-step markdown files (tracked by evals coverage)
 ├── templates/          # Optional: output/config templates or static boilerplate
-├── scripts/            # Optional: helper scripts + scripts/tests/test_*.py
-└── scripts/             # Optional: helper scripts + tests
+└── scripts/            # Optional: helper scripts + scripts/tests/test_*.py
 ```
 
 - **Progressive disclosure**: Keep `SKILL.md` under **500 lines** (target **< 120** when acting as a routing hub). Offload bulky documentation to `references/`, discrete procedures to `workflows/`, and repeatable mechanical logic (shell loops, pipe chains, inline `python3 -c`) to `scripts/`.
@@ -47,7 +53,7 @@ Standard agentskills.io keys shared across platforms: `name`, `description`, `li
 - **`description`**: Required; loaded on **every conversation turn** across the full skill catalog. Keep it as small as possible while still invoking the skill accurately:
   - Single-clause phrasing such as `Use when <actions> <core artifacts or formats>.` (no redundant capability + trigger sentences).
   - Target **<= 120 chars**; **<= 200 chars** recommended budget; **1024 chars** platform cap.
-  - Avoid platform lists or eval-query keyword stuffing; trim until removing another token would degrade trigger accuracy (target `recall >= 0.9`, `fpr <= 0.1` when measured with an external eval harness or manual review).
+  - Avoid platform lists or eval-query keyword stuffing; trim until removing another token would degrade trigger accuracy (target `recall >= 0.9`, `fpr <= 0.1` when evaluated via `scripts/evals.py --mode triggers` or manual review).
 
 ## Invocation Control
 
@@ -137,7 +143,7 @@ Keep helper scripts under `scripts/` self-contained and easy to invoke from any 
 
 Every created or edited skill package must satisfy:
 1. Valid YAML frontmatter, lowercase hyphenated `name` matching the folder name, `< 500` line `SKILL.md`, and all linked resources exist.
-2. Minimal `description` verified against trigger queries (target `recall >= 0.9`, `fpr <= 0.1` via an external eval harness or manual review — no runner script is bundled here).
+2. Minimal `description` verified against trigger queries (target `recall >= 0.9`, `fpr <= 0.1` — portable skill folders do not bundle an internal runner script; in repositories providing `scripts/evals.py`, run `python3 scripts/evals.py evals/skills/<folder>/evals.json [--mode triggers]`).
 3. Root eval data in `evals/skills/<folder>/evals.json` contains `>= 3` task evals with concrete `assertions`, `>= 5` positive and `>= 5` negative `triggers`, and 100% coverage of every `workflows/*.md` file.
 4. Before creating a new skill, check the repo and `~/.agents/skills/` for existing duplicates or overlapping names.
 
@@ -164,3 +170,20 @@ Rules, Skills, Commands, and Subagents are all prompt containers — the main di
 2. **Skills vs Subagents**: A Skill loads into the caller's active session with no separate tool/model sandbox. A Subagent runs in an isolated context window with its own model tier, tool permissions, and optional worktree/workspace isolation.
 3. **Commands vs Skills / Subagents**: Most harnesses have merged/deprecated standalone commands into manual-only Skills (see `#invocation-control`); `agent-commands` covers legacy migration plus the active standalone formats (`.opencode/commands/*.md`, `.claude/workflows/*.js`). Reuse a Skill or Subagent when the same logic must be triggered automatically or shared across entrypoints.
 4. **Rules vs Hooks**: Rules supply probabilistic prompt context. Hooks execute deterministic code at lifecycle events; pair them when an invariant must be enforced reliably.
+
+## Maintenance Guide
+
+- Re-verify discovery paths, frontmatter extensions, and invocation keys whenever a supported harness updates its skill loader.
+- Keep `#invocation-control` and `#artifact-decision-matrix` canonical so sibling `agent-*` skills link here rather than duplicating keys or matrices.
+- Validate edits with `python3 scripts/evals.py evals/skills/agent-skills/evals.json` (and `--mode triggers`).
+
+## References
+
+- [Agent Skills Specification](https://agentskills.io) — open standard for `SKILL.md` packages
+- **Google Antigravity**: [Skills docs](https://antigravity.google/docs/skills)
+- **Claude Code**: [Skills docs](https://code.claude.com/docs/en/skills)
+- **VS Code / GitHub Copilot**: [Agent skills docs](https://code.visualstudio.com/docs/copilot/customization/agent-skills)
+- **Cursor**: [Skills docs](https://cursor.com/docs/context/skills)
+- **OpenAI Codex / ChatGPT**: [Build skills](https://learn.chatgpt.com/docs/build-skills)
+- **OpenCode**: [Skills docs](https://opencode.ai/docs/skills/)
+- **Nous Hermes Agent**: [Creating skills](https://hermes-agent.nousresearch.com/docs/developer-guide/creating-skills)
