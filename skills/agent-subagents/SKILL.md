@@ -7,7 +7,14 @@ disable-slash-command: true
 
 # Agent & Subagent Structure
 
-Structural guide for custom agent and subagent definitions: discovery paths, file formats, frontmatter schemas, tool policies, and harness quirks. Keep agent definitions scoped to their target harness — paths, frontmatter keys, tool names, and permission models do not transfer verbatim. For container selection see `../agent-skills/SKILL.md`; for prompt body craft see `../agent-prompts/SKILL.md`.
+Structural guide for custom agent and subagent definitions: discovery paths, file formats, frontmatter schemas, tool policies, and harness quirks. Keep agent definitions scoped to their target harness — paths, frontmatter keys, tool names, and permission models do not transfer verbatim. For container selection see `../agent-skills/SKILL.md#artifact-decision-matrix`; for prompt body craft see `../agent-prompts/SKILL.md`.
+
+## When to Use
+
+- Use when creating, validating, or converting custom agent and subagent definitions across Antigravity, Claude Code, Copilot `.agent.md`, OpenCode, Codex, Cursor, and Hermes.
+- Use when checking attested Antigravity tool names, model enums, or platform permission models.
+- Do NOT use for on-demand multi-file skill packages — route to `agent-skills`.
+- Do NOT use for prompt body persona/orchestrator craft — route to `agent-prompts`.
 
 ## Discovery Matrix
 
@@ -96,3 +103,9 @@ Docs: <https://hermes-agent.nousresearch.com/docs/developer-guide/creating-agent
 - **Author platform frontmatter independently**: Do not copy keys verbatim across harnesses (for example, OpenCode uses singular `permission`, Antigravity documents a fixed 14-key schema and ignores unknown keys — stick to documented keys for forward compatibility — and Hermes uses pure YAML).
 - **Minimal delegation `description`**: Keep `description` concise and specific so the router delegates accurately without inflating metadata context.
 - **Least-privilege config**: Restrict `tools`, `permission`, or `disallowedTools` to what the subagent needs, choose the lightest appropriate `model` tier, and set turn/workspace caps (`maxTurns`, `steps`, `workspace`/`isolation`) where the harness supports them.
+
+## Maintenance Guide
+
+- Re-verify attested Antigravity tool names, frontmatter keys, and per-harness permission schemas whenever a supported platform updates its agent specification.
+- Keep cross-links to `../agent-skills/SKILL.md#artifact-decision-matrix` and `../agent-prompts/SKILL.md` accurate.
+- Re-validate `evals/skills/agent-subagents/evals.json` with `python3 scripts/evals.py evals/skills/agent-subagents/evals.json --mode schema` after edits.
