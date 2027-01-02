@@ -7,9 +7,17 @@ disable-slash-command: true
 
 # Slash Command Structure & Migration
 
-Deprecation status and conversion guide for moving legacy standalone command files to Agent Skills, plus schemas for the two active standalone command/workflow formats (OpenCode commands and Claude Code scripted JS workflows). For container selection, see `../agent-skills/SKILL.md`. For prompt body craft, see `../agent-prompts/SKILL.md`.
+Deprecation status and conversion guide for moving legacy standalone command files to Agent Skills, plus schemas for the two active standalone command/workflow formats (OpenCode commands and Claude Code scripted JS workflows). For container selection, see `../agent-skills/SKILL.md#artifact-decision-matrix`. For prompt body craft, see `../agent-prompts/SKILL.md`.
 
 `../agent-skills/SKILL.md#invocation-control` is the single source of truth for mapping manual-only or model-only invocation behavior to target keys — avoid duplicating exact skill frontmatter key names here.
+
+## When to Use
+
+- Use when migrating deprecated standalone command files (`.prompt.md`, `.agents/workflows/*.md`, `.claude/commands/*.md`, `.cursor/commands/*.md`, `.codex/prompts/*.md`, `.gemini/commands/*.toml`) into Agent Skills.
+- Use when authoring or auditing active `.opencode/commands/*.md` commands or `.claude/workflows/*.js` scripted workflows.
+- Do NOT use for general `SKILL.md` package layout or evals — route to `agent-skills`.
+- Do NOT use for custom subagent schemas — route to `agent-subagents`.
+- Do NOT use for prompt body structure — route to `agent-prompts`.
 
 ## Status & Conversion Matrix
 
@@ -73,13 +81,19 @@ Deprecation status and conversion guide for moving legacy standalone command fil
 - **Locations**: Workspace `.opencode/commands/<name>.md`, global `~/.config/opencode/commands/<name>.md`, or `opencode.json` `command` map (`description`, `template`, `agent`, `model`, `subtask`). Project definitions override global on name collisions.
 - **Markdown keys**: `description`, `agent`, `model`, `subtask: true` (isolated child session returning summary only).
 - **Placeholders**: `$ARGUMENTS`, `$1..$n` (**greedy highest positional rule**: highest `$n` consumes position `$n` plus all remaining args; if no placeholders appear, OpenCode auto-appends user args), and `@path` file inclusion.
-- **Pre-execution shell injection**: `!<cmd>` (no backticks). **MUST be read-only inspection only** (e.g. `!git diff --staged`) and **MUST NOT** interpolate unquoted user args (`$ARGUMENTS`, `$1..$9`).
+- **Pre-execution shell injection**: `!<cmd>` (no backticks). **MUST be read-only inspection only** (e.g. `!git diff --staged`) and **MUST NOT** interpolate unquoted user args (`$ARGUMENTS`, `$1..$n`). Keep `!<cmd>` static and read-only, and consume `$ARGUMENTS` or `$1..$n` in the Markdown prompt body (or pass validated/allowlisted subcommands via a bundled script).
 
 ### Claude Code Scripted JS Workflows
 - Docs: <https://code.claude.com/docs/en/workflows>
 - **Locations**: Workspace `.claude/workflows/<name>.js` or global `~/.claude/workflows/<name>.js`; invoked via `/workflows`.
 - **Runtime**: Sandboxed (no dynamic `import()`), max **16 concurrent** / **1,000 runs**.
 - **Contract**: Exports `meta = { name, description }`; exposes `args`, `agent(prompt, {schema, label, phase, model, tools})` (returns `null` on failure — filter with `.filter(Boolean)`), `pipeline(items, ...stages)`, `parallel(thunks)`.
+
+## Maintenance Guide
+
+- Re-verify harness deprecation status, active command syntax, and upstream documentation links when any supported platform updates its command or workflow format.
+- Keep `../agent-skills/SKILL.md#invocation-control` as the single source of truth for invocation keys rather than copying frontmatter keys here.
+- Re-validate `evals/skills/agent-commands/evals.json` with `python3 scripts/evals.py evals/skills/agent-commands/evals.json --mode schema` after editing this skill.
 
 ## References
 
