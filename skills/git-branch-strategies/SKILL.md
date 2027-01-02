@@ -1,8 +1,6 @@
 ---
 name: git-branch-strategies
-description: >
-  Use when choosing Git branching strategies, parent branches, branch names,
-  or maintaining epic-tree and stacked branch chains.
+description: Use when choosing Git branching strategies, parent branches, branch names, or maintaining stacked branch chains.
 user-invocable: false
 disable-slash-command: true
 ---

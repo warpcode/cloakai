@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #
 # Gather pull request context: commits, changed files, and diff
 # between a base branch and the current branch.
@@ -16,11 +16,16 @@ err() {
 }
 
 usage() {
-  err "Usage: $(basename "$0") <base_branch> <head_branch>"
-  err ""
-  err "Arguments:"
-  err "  base_branch  The branch the PR will merge into (e.g. main, develop)"
-  err "  head_branch  The branch being merged (e.g. feat/dark-mode)"
+  cat <<EOF
+Usage: $(basename "$0") <base_branch> <head_branch>
+
+Arguments:
+  base_branch  The branch the PR will merge into (e.g. main, develop)
+  head_branch  The branch being merged (e.g. feat/dark-mode)
+
+Options:
+  -h, --help   Show this help message and exit
+EOF
 }
 
 # ---------------------------------------------------------------------------
@@ -36,7 +41,7 @@ usage() {
 #######################################
 branch_exists_on_origin() {
   local branch="$1"
-  git ls-remote --heads origin "${branch}" 2>/dev/null | grep -q "${branch}"
+  git ls-remote --exit-code --heads origin "refs/heads/${branch}" >/dev/null 2>&1
 }
 
 #######################################
@@ -153,6 +158,16 @@ human_size() {
 #   Structured markdown report with temp file paths to stdout.
 #######################################
 main() {
+  local arg
+  for arg in "$@"; do
+    case "${arg}" in
+      -h|--help)
+        usage
+        exit 0
+        ;;
+    esac
+  done
+
   if [[ $# -lt 2 ]]; then
     echo "# PR Context: FAILED"
     echo ""

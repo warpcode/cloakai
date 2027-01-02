@@ -71,7 +71,7 @@ get_current_branch() {
 get_merged_branches() {
   local default_branch="$1"
   git branch --merged "${default_branch}" 2>/dev/null \
-    | sed 's/^[* ] //' \
+    | sed 's/^[*+ ] //' \
     | awk '{printf "|%s", $0} END {print "|"}'
 }
 
@@ -85,8 +85,18 @@ get_merged_branches() {
 get_merged_remote_branches() {
   local default_branch="$1"
   git branch -r --merged "${default_branch}" 2>/dev/null \
-    | sed 's/^[* ] //' \
+    | sed 's/^[*+ ] //' \
     | awk '{printf "|%s", $0} END {print "|"}'
+}
+
+#######################################
+# Build a pipe-delimited set of local branches checked out in any worktree.
+# Outputs:
+#   Branch names wrapped in '|' and joined, or empty string.
+#######################################
+get_worktree_branches() {
+  git worktree list --porcelain 2>/dev/null \
+    | awk '/^branch refs\/heads\// { sub(/^branch refs\/heads\//, ""); printf "|%s", $0 } END { if (NR > 0) print "|" }'
 }
 
 # ---------------------------------------------------------------------------
@@ -145,11 +155,12 @@ main() {
     return 0
   fi
 
-  local default_branch current_branch merged_branches merged_remote_branches
+  local default_branch current_branch merged_branches merged_remote_branches worktree_branches
   default_branch="$(get_default_branch)"
   current_branch="$(get_current_branch)"
   merged_branches=""
   merged_remote_branches=""
+  worktree_branches="$(get_worktree_branches)"
   if [[ -n "${default_branch}" ]]; then
     merged_branches="$(get_merged_branches "${default_branch}")"
     merged_remote_branches="$(get_merged_remote_branches "${default_branch}")"
@@ -174,7 +185,7 @@ main() {
     merged="No"
     if [[ -n "${merged_branches}" && "${merged_branches}" == *"|${branch}|"* ]]; then
       merged="Yes"
-      if [[ "${branch}" != "${default_branch}" && "${branch}" != "${current_branch}" ]]; then
+      if [[ "${branch}" != "${default_branch}" && "${branch}" != "${current_branch}" && "${worktree_branches}" != *"|${branch}|"* ]]; then
         merged_candidates+=("${branch}")
       fi
     fi
