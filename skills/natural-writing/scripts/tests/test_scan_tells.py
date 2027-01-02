@@ -155,6 +155,10 @@ class TestScanTells(unittest.TestCase):
             self.assertNotIn("Traceback", res_json.stderr)
             payload = json.loads(res_json.stdout)
             self.assertGreaterEqual(payload["hits"], 1)
+            self.assertEqual(
+                payload["details"],
+                [{"category": "link_residue", "match": "\u30101\u2020", "line": 1}],
+            )
 
             res_text = subprocess.run(
                 [sys.executable, SCAN_TELLS_PY, path],
