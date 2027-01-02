@@ -248,9 +248,12 @@ main() {
     echo "# PR Context: FAILED"
     echo ""
     if [[ "${base_remote}" == "No" ]]; then
-      echo "**Error:** Base branch \`${base_branch}\` not found locally or on origin."
+      printf "**Error:** Base branch \`%s\` not found locally or on origin.\n" \
+        "${base_branch}"
     else
-      echo "**Error:** Base branch \`${base_branch}\` not found locally and origin could not be queried."
+      printf "**Error:** Base branch \`%s\` not found locally " \
+        "${base_branch}"
+      printf 'and origin could not be queried.\n'
     fi
     exit 1
   fi
@@ -265,8 +268,17 @@ main() {
   # Fetch base from origin if only available remotely
   if [[ "${base_local}" == "No" && "${base_remote}" == "Yes" ]]; then
     local base_ref_name="${base_branch#origin/}"
-    git fetch origin "${base_ref_name}" &>/dev/null
+    local tracking_ref="refs/remotes/origin/${base_ref_name}"
+    if ! git fetch origin \
+      "refs/heads/${base_ref_name}:${tracking_ref}" >/dev/null; then
+      echo "**Error:** Failed to fetch \`origin/${base_ref_name}\`." >&2
+      exit 1
+    fi
     base_branch="origin/${base_ref_name}"
+    if ! git rev-parse --verify -q "${base_branch}^{commit}" >/dev/null; then
+      echo "**Error:** Could not resolve \`${base_branch}\`." >&2
+      exit 1
+    fi
   fi
 
   # ── Create temp files ──────────────────────────────────────────────────

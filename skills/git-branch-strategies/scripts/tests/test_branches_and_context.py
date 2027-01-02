@@ -187,6 +187,79 @@ class TestBranchesAndContext(unittest.TestCase):
         self.assertEqual(_git(repo, "branch", "--list", "normal-merged").stdout.strip(), "")
         self.assertNotIn("Skipped (checked out in another worktree):", res.stdout)
 
+    def test_branches_pipe_in_branch_name_not_split(self):
+        repo = self._init_repo_with_origin()
+        pipe_branch = "pipe|branch"
+        _git(repo, "checkout", "-q", "-b", pipe_branch, "main")
+        _git(repo, "checkout", "-q", "main")
+
+        res = subprocess.run(
+            ["bash", BRANCHES_SH, "--delete-merged"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(res.returncode, 0, msg=res.stderr)
+        self.assertNotIn("branch 'pipe' not found", res.stdout + res.stderr)
+        self.assertIn(f"| {pipe_branch} |", res.stdout)
+        self.assertNotIn("| pipe | branch |", res.stdout)
+        self.assertEqual(_git(repo, "branch", "--list", pipe_branch).stdout.strip(), "")
+
+    def test_context_fetches_remote_only_base_in_single_branch_clone(self):
+        origin_bare = os.path.join(self.tmp_dir, "single-origin.git")
+        subprocess.run(
+            ["git", "init", "-q", "--bare", "--initial-branch=main", origin_bare],
+            check=True,
+        )
+        seed = os.path.join(self.tmp_dir, "seed")
+        subprocess.run(["git", "init", "-q", "-b", "main", seed], check=True)
+        _git(seed, "config", "user.name", "Test User")
+        _git(seed, "config", "user.email", "test@example.com")
+        _git(seed, "remote", "add", "origin", origin_bare)
+        with open(os.path.join(seed, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("base\n")
+        _git(seed, "add", "README.md")
+        _git(seed, "commit", "-q", "-m", "initial")
+        _git(seed, "push", "-q", "-u", "origin", "main")
+        _git(seed, "checkout", "-q", "-b", "other-base")
+        _git(seed, "push", "-q", "origin", "other-base")
+        _git(seed, "checkout", "-q", "main")
+        with open(os.path.join(seed, "README.md"), "a", encoding="utf-8") as fh:
+            fh.write("main update\n")
+        _git(seed, "add", "README.md")
+        _git(seed, "commit", "-q", "-m", "advance main")
+        _git(seed, "push", "-q", "origin", "main")
+
+        clone = os.path.join(self.tmp_dir, "single-clone")
+        subprocess.run(
+            ["git", "clone", "-q", "--single-branch", "--branch", "main", origin_bare, clone],
+            check=True,
+        )
+        _git(clone, "config", "user.name", "Test User")
+        _git(clone, "config", "user.email", "test@example.com")
+        _git(clone, "checkout", "-q", "-b", "feat/x")
+        with open(os.path.join(clone, "feat.txt"), "w", encoding="utf-8") as fh:
+            fh.write("new feature\n")
+        _git(clone, "add", "feat.txt")
+        _git(clone, "commit", "-q", "-m", "add feat.txt")
+
+        res = subprocess.run(
+            [CONTEXT_SH, "origin/other-base", "feat/x"],
+            cwd=clone,
+            capture_output=True,
+            text=True,
+        )
+        self._track_context_dir(res.stdout)
+        self.assertEqual(res.returncode, 0, msg=f"stdout={res.stdout}\nstderr={res.stderr}")
+        self.assertIn("| Base on origin | Yes |", res.stdout)
+        match = re.search(r"Files are in `([^`]+)/`", res.stdout)
+        self.assertIsNotNone(match, msg=res.stdout)
+        ctx_dir = match.group(1)
+        with open(os.path.join(ctx_dir, "commits.log"), encoding="utf-8") as fh:
+            self.assertTrue(fh.read().strip(), "commits.log should not be empty")
+        with open(os.path.join(ctx_dir, "changes.diff"), encoding="utf-8") as fh:
+            self.assertIn("feat.txt", fh.read())
+
 
 if __name__ == "__main__":
     unittest.main()
