@@ -1,13 +1,6 @@
 ---
 name: github
-description: >
-  Universal GitHub Knowledge Centre and script toolkit for pull requests
-  (mainline, epic-tree, and stacked baseRefName targeting/retargeting, inline
-  comment anchoring, GraphQL threads, conflict resolution, merging), issues
-  (templates, native Sub-Issues, parent Epics, dependency markers), Dependabot
-  alert triage and dependabot.yml, releases, repository CRUD, search, and gh CLI
-  / MCP execution. Use when performing any GitHub operation, running gh commands,
-  managing PRs or issues, or auditing Dependabot alerts.
+description: Use when managing GitHub pull requests (mainline, epic, stacked), review threads, issues, sub-issues, Dependabot alerts, releases, or repos via bundled scripts, MCP, or gh CLI.
 user-invocable: false
 disable-slash-command: true
 ---
@@ -50,7 +43,7 @@ Load only the reference file(s) needed for the current task:
 
 ## Templates & Queries
 
-- **PR & Review Templates**: `@templates/pull_request.md`, `code-engineering/templates/review-finding.md`
+- **PR & Review Templates**: `@templates/pull_request.md`, `../code-engineering/templates/review-finding.md`
 - **Issue Templates** (fallback when `.github/ISSUE_TEMPLATE/` is absent): `@templates/bug_report.md`, `@templates/feature_request.md`, `@templates/task_chore.md`, `@templates/question_discussion.md`, `@templates/security_vulnerability.md`
 - **GraphQL Queries**: `@queries/find_prs.gql`, `@queries/pr_state.gql`, `@queries/review_threads.gql`, `@queries/batch_review_threads.gql`, `@queries/resolve_review_thread.gql`
 

@@ -49,8 +49,15 @@ When an upstream PR in a stack (or an epic integration branch) merges or closes,
 
 ## 3. Stack Architecture & Layer Ordering
 
-```text
-(trunk or epic/<id>-slug) <- layer-1 (bottom) <- layer-2 (middle) <- layer-3 (top)
+```mermaid
+flowchart BT
+  base["trunk or epic/&lt;id&gt;-&lt;slug&gt;"]
+  l1["layer-1 (bottom)"]
+  l2["layer-2 (middle)"]
+  l3["layer-3 (top)"]
+  l1 --> base
+  l2 --> l1
+  l3 --> l2
 ```
 
 - **Plan Layers Upfront**: A stack is a strict dependency chain. Any shared schema, type, or interface required by layer `k` must exist in layer `k` or a lower layer.
